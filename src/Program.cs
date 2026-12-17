@@ -22,6 +22,16 @@ namespace MadiSoundboard
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--configure-cable")
+            {
+                try
+                {
+                    using (var devices = new NAudio.CoreAudioApi.MMDeviceEnumerator())
+                        DriverInstaller.ConfigureCable(devices);
+                    return 0;
+                }
+                catch (Exception error) { return error.HResult; }
+            }
             if (args.Length == 2 && args[0] == "--install-audio")
                 return DriverInstaller.Install(args[1]);
             if (args.Length == 1 && (args[0] == "--enable-startup" || args[0] == "--disable-startup"))

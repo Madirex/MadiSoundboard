@@ -1,5 +1,5 @@
 #define AppName "Madi Soundboard"
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 
 [Setup]
 AppId=MadiSoundboard
@@ -40,7 +40,11 @@ english.DriverError=Windows did not confirm the VB-CABLE installation. You can u
 spanish.DriverNotice=Se incluye VB-CABLE de VB-Audio (www.vb-cable.com). Es donationware y acepta contribuciones.
 english.DriverNotice=Includes VB-CABLE by VB-Audio (www.vb-cable.com). It is donationware and welcomes contributions.
 
+spanish.MadiCable=Usar el nombre MadiCable en VB-Audio y desactivar la salida adicional de 16 canales
+english.MadiCable=Name the VB-Audio endpoints MadiCable and disable the extra 16-channel output
+
 [Tasks]
+Name: "madicable"; Description: "{cm:MadiCable}"
 Name: "autostart"; Description: "{cm:AutoStart}"; Flags: unchecked
 
 [Files]
@@ -54,6 +58,7 @@ Source: "{#DriverArchive}"; DestDir: "{tmp}"; DestName: "VB-CABLE.zip"; Flags: d
 Name: "{autoprograms}\Madi Soundboard"; Filename: "{app}\MadiSoundboard.exe"
 
 [Run]
+Filename: "{app}\MadiSoundboard.exe"; Parameters: "--configure-cable"; Tasks: madicable; Flags: runasoriginaluser runhidden
 Filename: "{app}\MadiSoundboard.exe"; Parameters: "--enable-startup"; Tasks: autostart; Flags: runasoriginaluser runhidden
 Filename: "{app}\MadiSoundboard.exe"; Parameters: "--disable-startup"; Tasks: not autostart; Flags: runasoriginaluser runhidden
 Filename: "{app}\MadiSoundboard.exe"; Description: "{cm:OpenApp}"; Check: CanStart; Flags: postinstall unchecked nowait skipifsilent runasoriginaluser

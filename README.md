@@ -6,7 +6,9 @@ Tus sonidos locales en los auriculares y en cualquier aplicación que acepte un 
 
 1. Descarga y abre **MadiSoundboard-Setup-x64.exe** desde [GitHub Releases](https://github.com/Madirex/MadiSoundboard/releases/latest). El instalador incluye el micrófono virtual y permite activar **Iniciar con Windows**. Acepta el permiso de Windows y reinicia si el instalador lo pide.
 2. Abre **Madi Soundboard**, elige tu micro y tus auriculares y pulsa **Conectar audio**. Importa un WAV o MP3 y pulsa **Reproducir**. En **Editar sonido** puedes asignar un atajo global y ajustar su volumen.
-3. En tu aplicación de voz, grabación o streaming, elige **CABLE Output** como entrada y tus auriculares como salida.
+3. En tu aplicación de voz, grabación o streaming, elige **MadiCable (VB-Audio Virtual Cable)** como entrada y tus auriculares como salida.
+
+El instalador permite usar el nombre **MadiCable** y desactivar la salida adicional de 16 canales. Windows muestra una salida de reproducción para enviar la mezcla y un micrófono para recibirla. Si desmarcas la opción en una instalación nueva, el micrófono se llama **CABLE Output**. Para recuperar la salida multicanal, abre `mmsys.cpl`, entra en **Reproducción**, muestra los dispositivos deshabilitados y habilita **CABLE In 16ch**.
 
 ## Tu biblioteca
 

@@ -17,10 +17,66 @@ namespace MadiSoundboard
 
         private static bool IsCable(MMDevice endpoint, DataFlow direction)
         {
-            string name = endpoint.FriendlyName;
+            if (!IsStandardDriver(endpoint)) return false;
             string pin = direction == DataFlow.Render ? "CABLE Input" : "CABLE Output";
-            return name.IndexOf(pin, StringComparison.OrdinalIgnoreCase) >= 0
-                && name.IndexOf("VB-Audio", StringComparison.OrdinalIgnoreCase) >= 0;
+            return Named(endpoint, pin) || Named(endpoint, "MadiCable");
+        }
+
+        private static bool IsStandardDriver(MMDevice endpoint)
+        {
+            return string.Equals(endpoint.DeviceFriendlyName, "VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool Named(MMDevice endpoint, string name)
+        {
+            return endpoint.FriendlyName.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(endpoint.FriendlyName, name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PropertyKey
+        {
+            public Guid Format;
+            public uint Id;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 24)]
+        private struct PropertyValue
+        {
+            [FieldOffset(0)] public ushort Type;
+            [FieldOffset(8)] public IntPtr Text;
+        }
+
+        private static void Rename(IPolicyConfig policy, string id, string label)
+        {
+            var key = new PropertyKey { Format = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), Id = 2 };
+            var value = new PropertyValue { Type = 31, Text = Marshal.StringToCoTaskMemUni(label) };
+            try
+            {
+                Marshal.ThrowExceptionForHR(policy.SetPropertyValue(id, false, ref key, ref value));
+            }
+            finally { Marshal.FreeCoTaskMem(value.Text); }
+        }
+
+        public static void ConfigureCable(MMDeviceEnumerator devices)
+        {
+            string render = FindEndpoint(devices, DataFlow.Render);
+            string capture = FindEndpoint(devices, DataFlow.Capture);
+            if (render == null || capture == null) return;
+            var policy = (IPolicyConfig)new PolicyConfig();
+            try
+            {
+                foreach (var endpoint in devices.EnumerateAudioEndPoints(DataFlow.All, DeviceState.Active))
+                using (endpoint)
+                {
+                    if (!IsStandardDriver(endpoint)) continue;
+                    if ((endpoint.ID == render || endpoint.ID == capture) && !Named(endpoint, "MadiCable"))
+                        Rename(policy, endpoint.ID, "MadiCable");
+                    else if (endpoint.DataFlow == DataFlow.Render && Named(endpoint, "CABLE In 16ch"))
+                        Marshal.ThrowExceptionForHR(policy.SetEndpointVisibility(endpoint.ID, false));
+                }
+            }
+            finally { Marshal.ReleaseComObject(policy); }
         }
 
         public static string FindEndpoint(MMDeviceEnumerator devices, DataFlow flow)
@@ -163,9 +219,13 @@ namespace MadiSoundboard
             void GetShareMode();
             void SetShareMode();
             void GetPropertyValue();
-            void SetPropertyValue();
+            [PreserveSig]
+            int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, bool effects,
+                ref PropertyKey key, ref PropertyValue value);
             [PreserveSig]
             int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, Role role);
+            [PreserveSig]
+            int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string deviceId, bool visible);
         }
     }
 }

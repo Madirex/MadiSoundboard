@@ -43,6 +43,7 @@ namespace MadiSoundboard
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int key);
         private string outputId;
+        private string inputLabel;
         private int nextHotkey;
 
         public MainForm(Library library)
@@ -296,7 +297,7 @@ namespace MadiSoundboard
             public readonly string Id;
             public readonly string Name;
             public Endpoint(string id, string name) { Id = id; Name = name; }
-            public bool IsCable { get { return Contains("CABLE ") && Contains("VB-Audio"); } }
+            public bool IsCable { get { return Contains("VB-Audio Virtual Cable"); } }
             public bool IsVirtual { get { return Contains("VB-Audio") || Contains("Virtual") || Contains("Voicemod") || Contains("Dummy"); } }
             private bool Contains(string text) { return Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0; }
             public override string ToString() { return Name; }
@@ -348,14 +349,17 @@ namespace MadiSoundboard
                     var inputs = Endpoints(enumerator, DataFlow.Capture);
                     var outputs = Endpoints(enumerator, DataFlow.Render);
                     outputId = DriverInstaller.FindEndpoint(enumerator, DataFlow.Render);
-                    if (DriverInstaller.FindEndpoint(enumerator, DataFlow.Capture) == null)
+                    string captureId = DriverInstaller.FindEndpoint(enumerator, DataFlow.Capture);
+                    if (captureId == null)
                         outputId = null;
+                    else
+                        inputLabel = inputs.First(item => item.Id == captureId).Name;
                     Fill(mic, inputs.Where(item => !item.IsCable).ToList(), SelectedId(mic) ?? Settings.Microphone, PhysicalDefault(enumerator, DataFlow.Capture, inputs));
                     Fill(headphones, outputs.Where(item => !item.IsCable).ToList(), SelectedId(headphones) ?? Settings.Headphones, PhysicalDefault(enumerator, DataFlow.Render, outputs));
                     UpdateRoute();
                     SetNotice(outputId == null
                         ? "Puedes escuchar los clips aquí. Para activar el micro virtual, ejecuta el instalador de Madi Soundboard."
-                        : "Selecciona CABLE Output como entrada en tu aplicación de voz.");
+                        : "Selecciona " + inputLabel + " como entrada en tu aplicación de voz.");
                 }
             }
             catch (Exception error)
@@ -404,7 +408,7 @@ namespace MadiSoundboard
             Settings.Microphone = SelectedId(mic);
             UpdateRoute();
             mixer.Visible = false;
-            SetNotice(audio.HasVirtualMic ? "CABLE Output recibe tu voz y los sonidos." : "Los sonidos se reproducen en tus auriculares.");
+            SetNotice(audio.HasVirtualMic ? inputLabel + " recibe tu voz y los sonidos." : "Los sonidos se reproducen en tus auriculares.");
             SaveSettings();
         }
 
