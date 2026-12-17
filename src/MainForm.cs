@@ -145,6 +145,13 @@ namespace MadiSoundboard
             search.TextChanged += (sender, args) => RefreshGrid(null);
             searchBox.Controls.Add(search);
             toolbar.Controls.Add(searchBox);
+            var folder = AddButton("Ver perfil", 545, 13, 105, () =>
+            {
+                try { System.Diagnostics.Process.Start("explorer.exe", "\"" + library.ProfileFolder + "\""); }
+                catch (Exception error) { SetNotice(error.Message, true); }
+            });
+            toolbar.Controls.Add(folder);
+            folder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             var stop = AddButton("■   Detener", 661, 13, 125, StopSounds);
             var add = AddButton("＋   Añadir sonido", 799, 13, 175, Import, true);
             toolbar.Controls.Add(stop);
@@ -637,7 +644,7 @@ namespace MadiSoundboard
                 clip.Cover = editor.Cover;
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
-                library.Save();
+                library.SaveClip(clip, name, cover);
                 unavailable.Remove(clip);
                 return null;
             }

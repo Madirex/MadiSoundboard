@@ -36,7 +36,9 @@ En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación 
 
 Descomprime **MadiSoundboard-Portable-x64.zip** y abre **MadiSoundboard.exe**. Puedes usar los auriculares desde el primer momento. La mezcla de voz y sonidos estará disponible si Windows ya tiene activado el micrófono incluido en el instalador.
 
-Los sonidos se copian a `%LOCALAPPDATA%\MadiSoundboard\Sonidos`. Las miniaturas se guardan como imágenes JPEG de 300 × 300 píxeles dentro de `%LOCALAPPDATA%\MadiSoundboard\biblioteca.json`, junto con los nombres, atajos y ajustes. La reproducción, la mezcla y la reducción de ruido funcionan en el equipo, sin cuenta ni conexión. Para conservar tu biblioteca, guarda una copia de la carpeta `%LOCALAPPDATA%\MadiSoundboard`.
+Pulsa **Ver perfil** para abrir `%LOCALAPPDATA%\MadiSoundboard\Profiles\Default`. La carpeta contiene `profile.json` con los títulos, atajos y ajustes, y los archivos de cada sonido uno al lado del otro. Por ejemplo, `Aplausos.mp3` y `Aplausos.jpg`. Las miniaturas son JPEG de 300 × 300 píxeles. Al cambiar el título desde la app se actualizan ambos nombres. Los duplicados llevan un sufijo como `(2)`.
+
+Para hacer una copia de seguridad, cierra la aplicación y copia la carpeta **Default** completa a otra ubicación. Para restaurarla, guarda primero una copia del perfil actual y coloca la carpeta recuperada en esa misma ruta con la app cerrada. La primera actualización desde el formato anterior conserva los originales en `%LOCALAPPDATA%\MadiSoundboard\Backups\Legacy`.
 
 ## Compilar
 

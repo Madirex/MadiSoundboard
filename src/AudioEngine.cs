@@ -83,7 +83,7 @@ namespace MadiSoundboard
         }
 
         private readonly List<Playback> pending = new List<Playback>();
-        private string cachedPath;
+        private Clip cachedItem;
         private PlayingClip cached;
 
         public Playback Current(Clip clip)
@@ -129,7 +129,7 @@ namespace MadiSoundboard
             {
                 bool dual = HasVirtualMic;
                 PlayingClip[] pair;
-                if (cached != null && path == cachedPath)
+                if (cached != null && clip == cachedItem)
                 {
                     pair = dual ? new[] { cached.Restart(clip.Volume), cached.Restart(clip.Volume) }
                                 : new[] { cached.Restart(clip.Volume) };
@@ -145,7 +145,7 @@ namespace MadiSoundboard
                 if (pair[0].IsBuffered)
                 {
                     cached = pair[0].Restart(100);
-                    cachedPath = path;
+                    cachedItem = clip;
                 }
                 if (dual) broadcast.Add(pair[1], playback);
                 monitor.Add(pair[0], playback);
