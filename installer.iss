@@ -1,5 +1,5 @@
 #define AppName "Madi Soundboard"
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 
 [Setup]
 AppId=MadiSoundboard
@@ -9,6 +9,7 @@ AppPublisher=Madirex
 AppPublisherURL=https://github.com/Madirex/MadiSoundboard
 DefaultDirName={autopf}\Madi Soundboard
 DefaultGroupName=Madi Soundboard
+UsePreviousTasks=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -40,7 +41,7 @@ spanish.DriverNotice=Se incluye VB-CABLE de VB-Audio (www.vb-cable.com). Es dona
 english.DriverNotice=Includes VB-CABLE by VB-Audio (www.vb-cable.com). It is donationware and welcomes contributions.
 
 [Tasks]
-Name: "autostart"; Description: "{cm:AutoStart}"
+Name: "autostart"; Description: "{cm:AutoStart}"; Flags: unchecked
 
 [Files]
 Source: "{#PayloadDir}\MadiSoundboard.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -55,7 +56,7 @@ Name: "{autoprograms}\Madi Soundboard"; Filename: "{app}\MadiSoundboard.exe"
 [Run]
 Filename: "{app}\MadiSoundboard.exe"; Parameters: "--enable-startup"; Tasks: autostart; Flags: runasoriginaluser runhidden
 Filename: "{app}\MadiSoundboard.exe"; Parameters: "--disable-startup"; Tasks: not autostart; Flags: runasoriginaluser runhidden
-Filename: "{app}\MadiSoundboard.exe"; Description: "{cm:OpenApp}"; Check: CanStart; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\MadiSoundboard.exe"; Description: "{cm:OpenApp}"; Check: CanStart; Flags: postinstall unchecked nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\MadiSoundboard.exe"; Parameters: "--disable-startup"; RunOnceId: "DisableAutomaticStart"; Flags: runhidden

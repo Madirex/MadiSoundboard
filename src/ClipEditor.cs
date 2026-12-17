@@ -59,9 +59,9 @@ namespace MadiSoundboard
             ShowShortcut();
 
             AddLabel("Volumen del sonido %", 18, 193, 184, 28);
-            volume.Maximum = 150;
+            volume.Maximum = 100;
             volume.Increment = 5;
-            volume.Value = Math.Max(0, Math.Min(150, clip.Volume));
+            volume.Value = Math.Max(0, Math.Min(100, clip.Volume));
             volume.SetBounds(212, 190, 62, 28);
             Controls.Add(volume);
 

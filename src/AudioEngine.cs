@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using NAudio.CoreAudioApi;
@@ -9,14 +11,14 @@ namespace MadiSoundboard
 {
     internal sealed class AudioEngine : IDisposable
     {
-        private readonly AudioMix monitor = new AudioMix();
+        private readonly AudioMix monitor = new AudioMix(0.1f);
         private readonly AudioMix broadcast = new AudioMix();
         private readonly MMDeviceEnumerator devices = new MMDeviceEnumerator();
-        private WasapiOut headphones;
-        private WasapiOut virtualOutput;
+        private WaveOutEvent headphones;
+        private WaveOutEvent virtualOutput;
         private WasapiCapture capture;
         private NoiseReduction noiseReduction;
-        private MMDevice headphonesDevice, outputDevice, microphoneDevice;
+        private MMDevice microphoneDevice;
 
         public event Action<Exception> Failed;
         public bool HasVirtualMic { get { return virtualOutput != null; } }
@@ -28,8 +30,7 @@ namespace MadiSoundboard
             if (headphonesId == outputId)
                 throw new InvalidOperationException("Selecciona dispositivos distintos para los auriculares y el micrófono virtual.");
 
-            headphonesDevice = devices.GetDevice(headphonesId);
-            headphones = OpenOutput(headphonesDevice, monitor);
+            headphones = OpenOutput(headphonesId, monitor);
             if (string.IsNullOrEmpty(outputId))
             {
                 headphones.Play();
@@ -38,8 +39,7 @@ namespace MadiSoundboard
 
             if (string.IsNullOrEmpty(micId))
                 throw new InvalidOperationException("Selecciona tu micrófono físico.");
-            outputDevice = devices.GetDevice(outputId);
-            virtualOutput = OpenOutput(outputDevice, broadcast);
+            virtualOutput = OpenOutput(outputId, broadcast);
             microphoneDevice = devices.GetDevice(micId);
             capture = new WasapiCapture(microphoneDevice, true, 30);
             var input = new MicrophoneBuffer(capture.WaveFormat);
@@ -59,8 +59,8 @@ namespace MadiSoundboard
 
         public void SetLevels(int sounds, int voice, bool muted)
         {
-            monitor.SoundsLevel = broadcast.SoundsLevel = sounds / 100f;
-            broadcast.VoiceLevel = muted ? 0f : voice / 100f;
+            monitor.SoundsLevel = broadcast.SoundsLevel = Math.Min(100, sounds) / 100f;
+            broadcast.VoiceLevel = muted ? 0f : Math.Min(voice, 100) / 100f;
         }
 
         public void SetNoiseReduction(int strength)
@@ -75,7 +75,7 @@ namespace MadiSoundboard
 
         public async Task Play(string path, int volume)
         {
-            int request = generation;
+            int request = ++generation;
             // Reuse only fully decoded clips. Streaming readers need independent cursors.
             if (preparedPath != path || preparation == null || preparation.IsFaulted)
             {
@@ -123,12 +123,34 @@ namespace MadiSoundboard
             broadcast.Clear();
         }
 
-        private WasapiOut OpenOutput(MMDevice device, AudioMix source)
+        [DllImport("winmm.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint waveOutMessage(IntPtr device, uint message, StringBuilder value, IntPtr size);
+
+        internal static int OutputIndex(string endpoint)
         {
-            var output = new WasapiOut(device, AudioClientShareMode.Shared, false, 80);
+            const uint QueryFunctionInstanceId = 0x0800 + 17;
+            var id = new StringBuilder(1024);
+            for (int i = 0; i < WaveOut.DeviceCount; i++)
+            {
+                id.Clear();
+                if (waveOutMessage(new IntPtr(i), QueryFunctionInstanceId, id, new IntPtr(id.Capacity * 2)) == 0
+                    && string.Equals(id.ToString(), endpoint, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            throw new InvalidOperationException("La salida de audio ha cambiado. Actualiza los dispositivos.");
+        }
+
+        private WaveOutEvent OpenOutput(string endpoint, AudioMix source)
+        {
+            var output = new WaveOutEvent
+            {
+                DeviceNumber = OutputIndex(endpoint),
+                DesiredLatency = 90,
+                NumberOfBuffers = 3
+            };
             try
             {
-                output.Init(source.ToWaveProvider());
+                output.Init(source.ToWaveProvider16());
                 output.PlaybackStopped += (sender, args) => Report(args.Exception);
                 return output;
             }
@@ -153,8 +175,6 @@ namespace MadiSoundboard
             if (capture != null) capture.Dispose();
             if (noiseReduction != null) noiseReduction.Dispose();
             StopClips();
-            if (headphonesDevice != null) headphonesDevice.Dispose();
-            if (outputDevice != null) outputDevice.Dispose();
             if (microphoneDevice != null) microphoneDevice.Dispose();
             devices.Dispose();
         }
@@ -172,7 +192,7 @@ namespace MadiSoundboard
             try
             {
                 source = AudioMix.ConvertClip(reader);
-                Level = volume / 100f;
+                Level = Math.Min(volume, 100) / 100f;
             }
             catch
             {
@@ -187,7 +207,7 @@ namespace MadiSoundboard
 
         public PlayingClip Restart(int volume)
         {
-            return new PlayingClip(samples, length, volume / 100f);
+            return new PlayingClip(samples, length, Math.Min(volume, 100) / 100f);
         }
         private int position;
 
@@ -276,8 +296,11 @@ namespace MadiSoundboard
         public volatile float SoundsLevel = 0.75f;
         public WaveFormat WaveFormat { get; private set; }
 
-        public AudioMix()
+        private readonly float outputGain;
+
+        public AudioMix(float outputGain = 1f)
         {
+            this.outputGain = outputGain;
             WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 2);
         }
 
@@ -296,11 +319,10 @@ namespace MadiSoundboard
         {
             lock (gate)
             {
-                if (clips.Count >= 16)
-                {
-                    clips[0].Dispose();
-                    clips.RemoveAt(0);
-                }
+                // A new trigger replaces the previous sound, avoiding additive overload.
+                foreach (var previous in clips)
+                    previous.Dispose();
+                clips.Clear();
                 clips.Add(clip);
             }
         }
@@ -354,6 +376,7 @@ namespace MadiSoundboard
                     buffer[i] = 0;
                 else if (peak > 0.9f)
                     buffer[i] = Math.Sign(buffer[i]) * (1f - 0.1f / (1f + 10f * (peak - 0.9f)));
+                buffer[i] *= outputGain;
             }
             return count;
         }

@@ -4,13 +4,15 @@ Tus sonidos locales en los auriculares y en cualquier aplicación que acepte un 
 
 ## Instalar y usar
 
-1. Descarga y abre **MadiSoundboard-Setup-x64.exe** desde [GitHub Releases](https://github.com/Madirex/MadiSoundboard/releases/latest). El instalador incluye el micrófono virtual y deja activado **Iniciar con Windows**. Acepta el permiso de Windows y reinicia si el instalador lo pide.
+1. Descarga y abre **MadiSoundboard-Setup-x64.exe** desde [GitHub Releases](https://github.com/Madirex/MadiSoundboard/releases/latest). El instalador incluye el micrófono virtual y permite activar **Iniciar con Windows**. Acepta el permiso de Windows y reinicia si el instalador lo pide.
 2. Abre **Madi Soundboard**, elige tu micro y tus auriculares y pulsa **Conectar audio**. Importa un WAV o MP3 y pulsa **Reproducir**. En **Editar sonido** puedes asignar un atajo global y ajustar su volumen.
 3. En tu aplicación de voz, grabación o streaming, elige **CABLE Output** como entrada y tus auriculares como salida.
 
 ## Tu biblioteca
 
 Arrastra archivos a la ventana o pulsa **Añadir sonido**. Haz clic en una portada para reproducirla. Abre **•••** para cambiar la imagen, el nombre, el volumen o el atajo. Escribe parte del título en **Buscar** para encontrar un clip.
+
+Cada sonido sustituye al anterior. Pulsa **Esc** para detener los clips. La salida de auriculares aplica una atenuación fija de 20 dB.
 
 En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación que recibe la mezcla vuelve a procesarla, desactiva allí la supresión de ruido y la ganancia automática.
 

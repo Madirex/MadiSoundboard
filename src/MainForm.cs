@@ -43,6 +43,8 @@ namespace MadiSoundboard
         {
             this.library = library;
             Text = "Madi Soundboard";
+            KeyPreview = true;
+            KeyDown += (sender, args) => { if (args.KeyCode == Keys.Escape) StopSounds(); };
             Font = new Font("Segoe UI", 10);
             ForeColor = TextColor;
             BackColor = Canvas;
@@ -169,7 +171,7 @@ namespace MadiSoundboard
         {
             RefreshDevices();
             mixer.Visible = true;
-            if (!string.IsNullOrEmpty(Settings.Headphones) && SelectedId(headphones) == Settings.Headphones
+            if (startup.Checked && !string.IsNullOrEmpty(Settings.Headphones) && SelectedId(headphones) == Settings.Headphones
                 && (string.IsNullOrEmpty(outputId) || (SelectedId(mic) == Settings.Microphone && outputId == Settings.VirtualOutput)))
                 ToggleAudio();
             foreach (var clip in Settings.Clips)
@@ -239,7 +241,7 @@ namespace MadiSoundboard
         {
             var control = new NumericUpDown
             {
-                Maximum = 150, Increment = 5, Value = Math.Max(0, Math.Min(150, value)),
+                Maximum = 100, Increment = 5, Value = Math.Max(0, Math.Min(100, value)),
                 AccessibleName = name, BackColor = Panel, ForeColor = TextColor
             };
             control.SetBounds(x, 154, 64, 29);
@@ -435,8 +437,9 @@ namespace MadiSoundboard
         {
             if (audio == null)
             {
-                ToggleAudio();
-                if (audio == null) return;
+                mixer.Visible = true;
+                SetNotice("Conecta el audio para reproducir sonidos.", true);
+                return;
             }
             try
             {
