@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Drawing.Imaging;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -16,10 +18,14 @@ namespace MadiSoundboard
         public int Volume { get { return (int)volume.Value; } }
         public Func<string> Save;
 
-        public ClipEditor(Clip clip)
+        public byte[] Cover { get; private set; }
+        public bool RemoveRequested { get; private set; }
+        private readonly PictureBox preview = new PictureBox();
+
+        public ClipEditor(Clip clip, bool focusShortcut)
         {
             Text = "Editar sonido";
-            ClientSize = new Size(456, 281);
+            ClientSize = new Size(456, 415);
             AutoScaleMode = AutoScaleMode.Dpi;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -59,8 +65,24 @@ namespace MadiSoundboard
             volume.SetBounds(212, 190, 62, 28);
             Controls.Add(volume);
 
-            AcceptButton = AddButton("Guardar", 336, 230, 100, TrySave, true);
-            CancelButton = AddButton("Cancelar", 225, 230, 102, () => DialogResult = DialogResult.Cancel);
+            Cover = clip.Cover;
+            preview.SetBounds(18, 230, 104, 104);
+            preview.SizeMode = PictureBoxSizeMode.Zoom;
+            preview.BackColor = Color.FromArgb(43, 42, 62);
+            Controls.Add(preview);
+            ShowCover();
+            AddButton("Elegir portada", 137, 245, 145, ChooseCover);
+            AddButton("Quitar portada", 137, 286, 145, () => { Cover = null; ShowCover(); });
+            foreach (Control control in new Control[] { name, shortcut, volume })
+            {
+                control.ForeColor = ForeColor;
+                control.BackColor = Color.FromArgb(43, 42, 62);
+            }
+            if (focusShortcut)
+                Shown += (sender, args) => shortcut.Focus();
+            AddButton("Eliminar", 18, 361, 100, () => { RemoveRequested = true; Close(); }).ForeColor = Color.LightSalmon;
+            AcceptButton = AddButton("Guardar", 336, 361, 100, TrySave, true);
+            CancelButton = AddButton("Cancelar", 225, 361, 102, () => DialogResult = DialogResult.Cancel);
         }
 
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
@@ -88,6 +110,47 @@ namespace MadiSoundboard
             return true;
         }
 
+        private void ChooseCover()
+        {
+            using (var dialog = new OpenFileDialog { Filter = "Portada|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    using (var original = Image.FromFile(dialog.FileName))
+                    using (var square = new Bitmap(300, 300))
+                    using (var graphics = Graphics.FromImage(square))
+                    using (var stream = new MemoryStream())
+                    {
+                        int side = Math.Min(original.Width, original.Height);
+                        graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        graphics.DrawImage(original, new Rectangle(0, 0, 300, 300),
+                            (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
+                        square.Save(stream, ImageFormat.Jpeg);
+                        Cover = stream.ToArray();
+                    }
+                    ShowCover();
+                }
+                catch (Exception) { hint.Text = "No se pudo leer esa imagen. Prueba otra portada."; }
+            }
+        }
+
+        private void ShowCover()
+        {
+            if (preview.Image != null) preview.Image.Dispose();
+            preview.Image = null;
+            if (Cover == null) return;
+            using (var stream = new MemoryStream(Cover))
+            using (var image = Image.FromStream(stream))
+                preview.Image = new Bitmap(image);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && preview.Image != null) preview.Image.Dispose();
+            base.Dispose(disposing);
+        }
+
         private void ShowShortcut()
         {
             shortcut.Text = HotkeyKey == 0 ? "Haz clic y pulsa el atajo" : Hotkeys.Describe(HotkeyModifiers, HotkeyKey);
@@ -112,7 +175,7 @@ namespace MadiSoundboard
 
         private Button AddButton(string title, int x, int y, int width, Action action, bool primary = false)
         {
-            var button = new Button
+            var button = new Pill
             {
                 Text = title, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
                 BackColor = primary ? Color.FromArgb(85, 67, 196) : Color.FromArgb(39, 42, 59)

@@ -11,6 +11,7 @@ namespace MadiSoundboard
     {
         [DataMember] public string FileName;
         [DataMember] public string Name;
+        [DataMember] public byte[] Cover;
         [DataMember] public int Volume;
         [DataMember] public uint HotkeyModifiers;
         [DataMember] public uint HotkeyKey;

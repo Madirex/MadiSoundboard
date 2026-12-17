@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -18,14 +19,14 @@ namespace MadiSoundboard
         private MMDevice headphonesDevice, outputDevice, microphoneDevice;
 
         public event Action<Exception> Failed;
-        public bool SendsToDiscord { get { return virtualOutput != null; } }
+        public bool HasVirtualMic { get { return virtualOutput != null; } }
 
         public void Start(string headphonesId, string outputId, string micId, int noiseStrength = 2)
         {
             if (string.IsNullOrEmpty(headphonesId))
                 throw new InvalidOperationException("Selecciona tus auriculares.");
             if (headphonesId == outputId)
-                throw new InvalidOperationException("Selecciona dispositivos distintos para los auriculares y Discord.");
+                throw new InvalidOperationException("Selecciona dispositivos distintos para los auriculares y el micrófono virtual.");
 
             headphonesDevice = devices.GetDevice(headphonesId);
             headphones = OpenOutput(headphonesDevice, monitor);
@@ -68,23 +69,40 @@ namespace MadiSoundboard
                 noiseReduction.Strength = strength;
         }
 
-        public void Play(string path, int volume)
+        private int generation;
+        private string preparedPath;
+        private Task<PlayingClip[]> preparation;
+
+        public async Task Play(string path, int volume)
         {
-            var local = new PlayingClip(path, volume);
-            PlayingClip remote = null;
-            try
+            int request = generation;
+            // Reuse only fully decoded clips. Streaming readers need independent cursors.
+            if (preparedPath != path || preparation == null || preparation.IsFaulted)
             {
-                if (SendsToDiscord)
-                    remote = new PlayingClip(path, volume);
+                preparedPath = path;
+                preparation = Task.Run(() => PlayingClip.Prepare(path, volume, HasVirtualMic));
             }
-            catch
+            var pending = preparation;
+            preparation = null;
+            var pair = await pending;
+            if (request == generation && preparedPath == path && pair[0].IsBuffered)
+                preparation = pending;
+            if (pair[0].IsBuffered)
             {
-                local.Dispose();
-                throw;
+                var players = new PlayingClip[pair.Length];
+                for (int i = 0; i < pair.Length; i++)
+                    players[i] = pair[i].Restart(volume);
+                pair = players;
             }
-            if (remote != null)
-                broadcast.Add(remote);
-            monitor.Add(local);
+            if (request != generation)
+            {
+                foreach (var clip in pair)
+                    clip.Dispose();
+                return;
+            }
+            if (pair.Length == 2)
+                broadcast.Add(pair[1]);
+            monitor.Add(pair[0]);
         }
 
         public static void ValidateClip(string path)
@@ -99,13 +117,15 @@ namespace MadiSoundboard
 
         public void StopClips()
         {
+            generation++;
+            preparation = null;
             monitor.Clear();
             broadcast.Clear();
         }
 
         private WasapiOut OpenOutput(MMDevice device, AudioMix source)
         {
-            var output = new WasapiOut(device, AudioClientShareMode.Shared, true, 40);
+            var output = new WasapiOut(device, AudioClientShareMode.Shared, false, 80);
             try
             {
                 output.Init(source.ToWaveProvider());
@@ -161,8 +181,88 @@ namespace MadiSoundboard
             }
         }
 
-        public int Read(float[] buffer, int count) { return source.Read(buffer, 0, count); }
-        public void Dispose() { reader.Dispose(); }
+        private readonly float[] samples;
+        private readonly int length;
+        public bool IsBuffered { get { return samples != null; } }
+
+        public PlayingClip Restart(int volume)
+        {
+            return new PlayingClip(samples, length, volume / 100f);
+        }
+        private int position;
+
+        private PlayingClip(float[] data, int count, float level)
+        {
+            samples = data;
+            length = count;
+            Level = level;
+        }
+
+        public static PlayingClip[] Prepare(string path, int volume, bool dual)
+        {
+            // Share decoded stereo samples between two independently clocked devices.
+            const int limit = AudioMix.SampleRate * 2 * 90;
+            var first = new PlayingClip(path, volume);
+            try
+            {
+                if (first.reader.TotalTime.TotalSeconds <= 90)
+                {
+                    int estimate = (int)(first.reader.TotalTime.TotalSeconds * AudioMix.SampleRate) * 2;
+                    var data = new float[Math.Min(limit, Math.Max(8192, estimate + 8192))];
+                    int size = 0;
+                    var block = new float[8192];
+                    int read;
+                    while ((read = first.source.Read(block, 0, block.Length)) > 0)
+                    {
+                        if (size + read > limit)
+                        {
+                            first.Dispose();
+                            first = new PlayingClip(path, volume);
+                            break;
+                        }
+                        if (size + read > data.Length)
+                            Array.Resize(ref data, Math.Min(limit, size + read + 96000));
+                        Array.Copy(block, 0, data, size, read);
+                        size += read;
+                    }
+                    if (read == 0)
+                    {
+                        first.Dispose();
+                        var local = new PlayingClip(data, size, first.Level);
+                        return dual ? new[] { local, new PlayingClip(data, size, first.Level) } : new[] { local };
+                    }
+                }
+                return dual ? new[] { first, new PlayingClip(path, volume) } : new[] { first };
+            }
+            catch
+            {
+                first.Dispose();
+                throw;
+            }
+        }
+
+        public int Read(float[] buffer, int count)
+        {
+            if (samples == null)
+                return source.Read(buffer, 0, count);
+            int read = Math.Min(count, length - position);
+            Array.Copy(samples, position, buffer, 0, read);
+            const int fade = 192;
+            for (int i = 0; i < read; i++)
+            {
+                int distance = Math.Min(position + i, length - 1 - position - i);
+                if (distance < fade)
+                    buffer[i] *= distance / (float)fade;
+            }
+            position += read;
+            return read;
+        }
+
+        public void Dispose()
+        {
+            if (reader != null)
+                reader.Dispose();
+        }
     }
 
     internal sealed class AudioMix : ISampleProvider
@@ -248,7 +348,13 @@ namespace MadiSoundboard
             }
 
             for (int i = offset; i < offset + count; i++)
-                buffer[i] = Math.Max(-1f, Math.Min(1f, buffer[i]));
+            {
+                float peak = Math.Abs(buffer[i]);
+                if (float.IsNaN(peak) || float.IsInfinity(peak))
+                    buffer[i] = 0;
+                else if (peak > 0.9f)
+                    buffer[i] = Math.Sign(buffer[i]) * (1f - 0.1f / (1f + 10f * (peak - 0.9f)));
+            }
             return count;
         }
     }

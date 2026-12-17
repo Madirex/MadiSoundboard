@@ -1,0 +1,181 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Windows.Forms;
+
+namespace MadiSoundboard
+{
+    internal sealed class Pill : Button
+    {
+        public Pill()
+        {
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            UseVisualStyleBackColor = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent.BackColor);
+            Color fill = ClientRectangle.Contains(PointToClient(MousePosition)) ? ControlPaint.Light(BackColor, .18f) : BackColor;
+            using (var shape = Tile.Round(new Rectangle(0, 0, Width - 1, Height - 1), 10))
+            using (var brush = new SolidBrush(fill))
+                g.FillPath(brush, shape);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Color.Gray,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -5, -5));
+        }
+    }
+
+    internal sealed class Tile : Control
+    {
+        private readonly Clip clip;
+        private readonly string shortcut;
+        private readonly Action play;
+        private readonly Action<bool> edit;
+        private readonly Bitmap cover;
+        private readonly Color tint;
+        private bool hover;
+        private readonly Font nameFont = new Font("Segoe UI", 10, FontStyle.Bold);
+        private readonly Font small = new Font("Segoe UI", 9);
+        private static readonly Color[] Tints = {
+            Color.FromArgb(97, 88, 229), Color.FromArgb(216, 79, 125),
+            Color.FromArgb(23, 153, 145), Color.FromArgb(218, 112, 52),
+            Color.FromArgb(63, 117, 219), Color.FromArgb(166, 69, 196)
+        };
+
+        public Tile(Clip item, string key, Action onPlay, Action<bool> onEdit)
+        {
+            DoubleBuffered = true;
+            Size = new Size(148, 192);
+            Margin = new Padding(0, 0, 9, 14);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = item == null ? "Añadir sonido" : item.Name;
+            clip = item;
+            shortcut = key;
+            play = onPlay;
+            edit = onEdit;
+            if (item == null)
+                return;
+            tint = Tints[(item.FileName.GetHashCode() & int.MaxValue) % Tints.Length];
+            if (item.Cover != null)
+                using (var stream = new MemoryStream(item.Cover))
+                using (var image = Image.FromStream(stream))
+                    cover = new Bitmap(image);
+        }
+
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var shape = new GraphicsPath();
+            int d = radius * 2;
+            shape.AddArc(r.Left, r.Top, d, d, 180, 90);
+            shape.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            shape.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            shape.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            shape.CloseFigure();
+            return shape;
+        }
+
+        private void Caption(Graphics g, string value, Font font, Color color, int y)
+        {
+            TextRenderer.DrawText(g, value, font, new Rectangle(4, y, 140, 23), color,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var bounds = new Rectangle(8, 3, 132, 132);
+            using (var shape = Round(bounds, 19))
+            {
+                if (clip == null)
+                {
+                    using (var fill = new SolidBrush(Color.FromArgb(32, 33, 48)))
+                        g.FillPath(fill, shape);
+                    using (var pen = new Pen(Color.FromArgb(145, 137, 242), 2))
+                    {
+                        pen.DashStyle = DashStyle.Dash;
+                        g.DrawPath(pen, shape);
+                        pen.DashStyle = DashStyle.Solid;
+                        g.DrawLine(pen, 58, 69, 90, 69);
+                        g.DrawLine(pen, 74, 53, 74, 85);
+                    }
+                    Caption(g, "Añadir sonido", nameFont, Color.White, 142);
+                    return;
+                }
+                var state = g.Save();
+                g.SetClip(shape);
+                if (cover != null)
+                    g.DrawImage(cover, bounds);
+                else
+                {
+                    using (var gradient = new LinearGradientBrush(bounds, ControlPaint.Light(tint, .36f), ControlPaint.Dark(tint, .42f), 55f))
+                        g.FillRectangle(gradient, bounds);
+                    using (var wave = new Pen(Color.FromArgb(210, Color.White), 4))
+                    {
+                        wave.StartCap = wave.EndCap = LineCap.Round;
+                        var random = new Random(clip.FileName.GetHashCode());
+                        for (int i = 0; i < 13; i++)
+                        {
+                            int h = random.Next(4, 33 - Math.Abs(6 - i) * 4);
+                            g.DrawLine(wave, 26 + i * 8, 69 - h, 26 + i * 8, 69 + h);
+                        }
+                    }
+                }
+                if (hover || Focused)
+                {
+                    using (var shade = new SolidBrush(Color.FromArgb(105, Color.Black)))
+                        g.FillRectangle(shade, bounds);
+                    g.FillPolygon(Brushes.White, new[] { new Point(64, 54), new Point(88, 69), new Point(64, 84) });
+                }
+                g.Restore(state);
+                using (var dark = new SolidBrush(Color.FromArgb(155, Color.Black)))
+                    g.FillEllipse(dark, 102, 10, 30, 30);
+                for (int i = 0; i < 3; i++)
+                    g.FillEllipse(Brushes.White, 109 + 6 * i, 23, 4, 4);
+            }
+            Caption(g, clip.Name, nameFont, Color.White, 141);
+            Caption(g, shortcut, small, hover ? Color.White : Color.FromArgb(175, 172, 208), 164);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            if (clip != null && (e.Button == MouseButtons.Right || (e.X >= 98 && e.Y < 46) || e.Y >= 136))
+                edit(e.Y >= 164);
+            else if (e.Button == MouseButtons.Left)
+                play();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                play();
+            else if (e.KeyCode == Keys.F2 && clip != null)
+                edit(false);
+            else
+                base.OnKeyDown(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (cover != null) cover.Dispose();
+                nameFont.Dispose();
+                small.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

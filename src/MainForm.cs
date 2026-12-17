@@ -9,11 +9,11 @@ namespace MadiSoundboard
 {
     internal sealed class MainForm : Form
     {
-        private static readonly Color Canvas = Color.FromArgb(22, 23, 33);
+        private static readonly Color Canvas = Color.FromArgb(16, 16, 24);
         private static readonly Color Panel = Color.FromArgb(32, 34, 48);
         private static readonly Color TextColor = Color.FromArgb(246, 245, 255);
         private static readonly Color Secondary = Color.FromArgb(178, 181, 202);
-        private static readonly Color Accent = Color.FromArgb(85, 67, 196);
+        private static readonly Color Accent = Color.FromArgb(102, 79, 221);
         private static readonly Color Green = Color.FromArgb(110, 229, 179);
         private readonly Library library;
         private Settings Settings { get { return library.Settings; } }
@@ -22,7 +22,10 @@ namespace MadiSoundboard
         private readonly ComboBox mic = new ComboBox();
         private readonly ComboBox headphones = new ComboBox();
         private readonly ComboBox reduction = new ComboBox();
-        private readonly DataGridView grid = new DataGridView();
+        private readonly FlowLayoutPanel grid = new FlowLayoutPanel();
+        private readonly System.Windows.Forms.Panel mixer = new System.Windows.Forms.Panel();
+        private readonly TextBox search = new TextBox();
+        private readonly ToolTip tips = new ToolTip();
         private readonly Label route = new Label();
         private readonly Label notice = new Label();
         private readonly Label count = new Label();
@@ -32,8 +35,6 @@ namespace MadiSoundboard
         private readonly CheckBox startup = new CheckBox();
         private readonly Button connect;
         private readonly Button refresh;
-        private readonly Button edit;
-        private readonly Button remove;
         private AudioEngine audio;
         private string outputId;
         private int nextHotkey;
@@ -57,6 +58,7 @@ namespace MadiSoundboard
             route.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(route);
 
+            int mixerStart = Controls.Count;
             AddLabel("Micrófono físico", 24, 85, 295, 23, Secondary);
             AddLabel("Auriculares", 351, 85, 295, 23, Secondary);
             AddLabel("Reducción de ruido del micrófono", 678, 85, 297, 23, Secondary);
@@ -100,17 +102,62 @@ namespace MadiSoundboard
             voice.ValueChanged += (sender, args) => UpdateLevels();
             sounds.ValueChanged += (sender, args) => UpdateLevels();
 
-            var heading = AddLabel("Biblioteca local", 24, 245, 230, 34, TextColor);
+            var children = Controls.Cast<Control>().Skip(mixerStart).ToArray();
+            mixer.SetBounds(0, 70, 1000, 158);
+            mixer.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            mixer.BackColor = Color.FromArgb(25, 25, 38);
+            Controls.Add(mixer);
+            foreach (var child in children)
+            {
+                child.Top -= 70;
+                mixer.Controls.Add(child);
+            }
+            mixer.Visible = false;
+            AddButton("Audio", 858, 24, 116, () => mixer.Visible = !mixer.Visible).Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            route.Left -= 145;
+            var toolbar = new System.Windows.Forms.Panel();
+            toolbar.SetBounds(0, 78, 1000, 65);
+            toolbar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Controls.Add(toolbar);
+            var heading = AddLabel("Mis sonidos", 30, 12, 161, 35, TextColor);
             heading.Font = new Font("Segoe UI", 17, FontStyle.Bold);
-            count.SetBounds(265, 251, 185, 27);
+            toolbar.Controls.Add(heading);
+            count.SetBounds(195, 21, 60, 25);
             count.ForeColor = Secondary;
-            Controls.Add(count);
-            AddButton("Importar WAV o MP3", 24, 290, 180, Import, true);
-            edit = AddButton("Editar sonido", 213, 290, 130, Edit);
-            remove = AddButton("Eliminar", 352, 290, 93, Remove);
-            AddButton("Detener sonidos", 806, 290, 169, StopSounds).Anchor = AnchorStyles.Top | AnchorStyles.Right;
-
-            SetUpGrid();
+            toolbar.Controls.Add(count);
+            var searchBox = new System.Windows.Forms.Panel { BackColor = Panel };
+            searchBox.SetBounds(265, 13, 268, 35);
+            searchBox.Controls.Add(new Label { Text = "Buscar", ForeColor = Secondary, Location = new Point(10, 7), Size = new Size(58, 24) });
+            search.SetBounds(70, 8, 186, 24);
+            search.BorderStyle = BorderStyle.None;
+            search.BackColor = Panel;
+            search.ForeColor = TextColor;
+            search.AccessibleName = "Buscar sonidos";
+            search.TextChanged += (sender, args) => RefreshGrid(null);
+            searchBox.Controls.Add(search);
+            toolbar.Controls.Add(searchBox);
+            var stop = AddButton("■   Detener", 661, 13, 125, StopSounds);
+            var add = AddButton("＋   Añadir sonido", 799, 13, 175, Import, true);
+            toolbar.Controls.Add(stop);
+            toolbar.Controls.Add(add);
+            stop.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            grid.SetBounds(23, 146, 964, 478);
+            grid.AutoScroll = true;
+            grid.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            Controls.Add(grid);
+            mixer.VisibleChanged += (sender, args) =>
+            {
+                toolbar.Top = mixer.Visible ? 234 : 78;
+                grid.Top = toolbar.Bottom + 3;
+                grid.Height = ClientSize.Height - grid.Top - 54;
+            };
+            AllowDrop = true;
+            DragEnter += (sender, args) =>
+            {
+                if (args.Data.GetDataPresent(DataFormats.FileDrop))
+                    args.Effect = DragDropEffects.Copy;
+            };
+            DragDrop += (sender, args) => ImportFiles((string[])args.Data.GetData(DataFormats.FileDrop));
             notice.SetBounds(24, 638, 952, 23);
             notice.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             notice.AutoEllipsis = true;
@@ -121,6 +168,7 @@ namespace MadiSoundboard
         protected override void OnShown(EventArgs args)
         {
             RefreshDevices();
+            mixer.Visible = true;
             if (!string.IsNullOrEmpty(Settings.Headphones) && SelectedId(headphones) == Settings.Headphones
                 && (string.IsNullOrEmpty(outputId) || (SelectedId(mic) == Settings.Microphone && outputId == Settings.VirtualOutput)))
                 ToggleAudio();
@@ -138,6 +186,7 @@ namespace MadiSoundboard
             Disconnect();
             foreach (int id in registered.Keys)
                 Hotkeys.UnregisterHotKey(Handle, id);
+            tips.Dispose();
             base.OnFormClosed(args);
         }
 
@@ -163,7 +212,7 @@ namespace MadiSoundboard
 
         private Button AddButton(string label, int x, int y, int width, Action action, bool primary = false)
         {
-            var button = new Button
+            var button = new Pill
             {
                 Text = label, FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Panel,
                 ForeColor = TextColor, UseVisualStyleBackColor = false
@@ -198,76 +247,37 @@ namespace MadiSoundboard
             return control;
         }
 
-        private void SetUpGrid()
-        {
-            grid.SetBounds(24, 336, 951, 287);
-            grid.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            grid.BackgroundColor = Panel;
-            grid.BorderStyle = BorderStyle.None;
-            grid.GridColor = Color.FromArgb(53, 56, 76);
-            grid.EnableHeadersVisualStyles = false;
-            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            grid.ColumnHeadersHeight = 38;
-            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(39, 42, 59);
-            grid.ColumnHeadersDefaultCellStyle.ForeColor = Secondary;
-            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = grid.ColumnHeadersDefaultCellStyle.BackColor;
-            grid.DefaultCellStyle.BackColor = Panel;
-            grid.DefaultCellStyle.ForeColor = TextColor;
-            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(56, 51, 94);
-            grid.DefaultCellStyle.SelectionForeColor = TextColor;
-            grid.RowHeadersVisible = false;
-            grid.AllowUserToAddRows = false;
-            grid.AllowUserToDeleteRows = false;
-            grid.AllowUserToResizeRows = false;
-            grid.MultiSelect = false;
-            grid.ReadOnly = true;
-            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            grid.RowTemplate.Height = 40;
-            grid.Columns.Add(new DataGridViewButtonColumn { HeaderText = "", Width = 100, FlatStyle = FlatStyle.Flat });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Sonido", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Atajo global", Width = 235 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Volumen", Width = 110 });
-            foreach (DataGridViewColumn column in grid.Columns)
-                column.SortMode = DataGridViewColumnSortMode.NotSortable;
-            grid.CellContentClick += (sender, args) =>
-            {
-                if (args.RowIndex >= 0 && args.ColumnIndex == 0)
-                    Play((Clip)grid.Rows[args.RowIndex].Tag);
-            };
-            grid.SelectionChanged += (sender, args) => UpdateSelection();
-            grid.KeyDown += (sender, args) =>
-            {
-                if (args.KeyCode != Keys.Enter || SelectedClip == null)
-                    return;
-                args.SuppressKeyPress = true;
-                Play(SelectedClip);
-            };
-            Controls.Add(grid);
-        }
-
-        private Clip SelectedClip { get { return grid.CurrentRow == null ? null : grid.CurrentRow.Tag as Clip; } }
-
         private void RefreshGrid(Clip selected)
         {
-            grid.Rows.Clear();
+            grid.SuspendLayout();
+            grid.AutoScrollPosition = Point.Empty;
+            foreach (var control in grid.Controls.Cast<Control>().ToArray())
+            {
+                tips.SetToolTip(control, null);
+                control.Dispose();
+            }
+            int visible = 0;
             foreach (var clip in Settings.Clips)
             {
-                string shortcut = Hotkeys.Describe(clip.HotkeyModifiers, clip.HotkeyKey);
+                if (clip.Name.IndexOf(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) < 0)
+                    continue;
+                string shortcut = clip.HotkeyKey == 0 ? "Añadir atajo" : Hotkeys.Describe(clip.HotkeyModifiers, clip.HotkeyKey);
                 if (unavailable.Contains(clip))
                     shortcut += " (ocupado)";
-                int row = grid.Rows.Add("Reproducir", clip.Name, shortcut, clip.Volume + " %");
-                grid.Rows[row].Tag = clip;
-                if (clip == selected)
-                    grid.CurrentCell = grid.Rows[row].Cells[1];
+                var tile = new Tile(clip, shortcut, () => Play(clip), focus => Edit(clip, focus));
+                tile.Tag = clip;
+                tips.SetToolTip(tile, clip.Name + "  ·  Clic derecho para editar");
+                grid.Controls.Add(tile);
+                visible++;
             }
-            int total = Settings.Clips.Count;
-            count.Text = total == 1 ? "1 sonido" : total + " sonidos";
-            UpdateSelection();
-        }
-
-        private void UpdateSelection()
-        {
-            edit.Enabled = remove.Enabled = SelectedClip != null;
+            grid.Controls.Add(new Tile(null, null, Import, null));
+            count.Text = visible.ToString();
+            grid.ResumeLayout();
+            if (selected != null)
+            {
+                var tile = grid.Controls.Cast<Control>().FirstOrDefault(item => item.Tag == selected);
+                if (tile != null) grid.ScrollControlIntoView(tile);
+            }
         }
 
         private sealed class Endpoint
@@ -333,8 +343,8 @@ namespace MadiSoundboard
                     Fill(headphones, outputs.Where(item => !item.IsCable).ToList(), SelectedId(headphones) ?? Settings.Headphones, PhysicalDefault(enumerator, DataFlow.Render, outputs));
                     UpdateRoute();
                     SetNotice(outputId == null
-                        ? "Puedes escuchar los clips aquí. Para Discord, ejecuta el instalador de Madi Soundboard."
-                        : "En Discord selecciona CABLE Output como dispositivo de entrada.");
+                        ? "Puedes escuchar los clips aquí. Para activar el micro virtual, ejecuta el instalador de Madi Soundboard."
+                        : "Selecciona CABLE Output como entrada en tu aplicación de voz.");
                 }
             }
             catch (Exception error)
@@ -382,7 +392,8 @@ namespace MadiSoundboard
             Settings.VirtualOutput = outputId;
             Settings.Microphone = SelectedId(mic);
             UpdateRoute();
-            SetNotice(audio.SendsToDiscord ? "En Discord, elige CABLE Output. Recibe tu voz y los sonidos." : "Los sonidos se reproducen en tus auriculares.");
+            mixer.Visible = false;
+            SetNotice(audio.HasVirtualMic ? "CABLE Output recibe tu voz y los sonidos." : "Los sonidos se reproducen en tus auriculares.");
             SaveSettings();
         }
 
@@ -398,7 +409,7 @@ namespace MadiSoundboard
         private void UpdateRoute()
         {
             bool connected = audio != null;
-            route.Text = !connected ? "Audio desconectado" : audio.SendsToDiscord ? "Discord y auriculares activos" : "Solo auriculares";
+            route.Text = !connected ? "Audio desconectado" : audio.HasVirtualMic ? "●   Micrófono virtual activo" : "Solo auriculares";
             route.ForeColor = connected ? Green : Secondary;
             connect.Text = connected ? "Desconectar audio" : "Conectar audio";
             mic.Enabled = headphones.Enabled = refresh.Enabled = !connected;
@@ -420,17 +431,16 @@ namespace MadiSoundboard
             catch (Exception error) { SetNotice("No se pudieron guardar los ajustes: " + error.Message, true); }
         }
 
-        private void Play(Clip clip)
+        private async void Play(Clip clip)
         {
             if (audio == null)
             {
-                SetNotice("Pulsa Conectar audio para reproducir los sonidos.", true);
-                return;
+                ToggleAudio();
+                if (audio == null) return;
             }
             try
             {
-                audio.Play(library.PathFor(clip), clip.Volume);
-                SetNotice("Reproduciendo «" + clip.Name + "»");
+                await audio.Play(library.PathFor(clip), clip.Volume);
             }
             catch (Exception error) { SetNotice("No se pudo reproducir «" + clip.Name + "»: " + error.Message, true); }
         }
@@ -448,26 +458,33 @@ namespace MadiSoundboard
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
-                Clip last = null;
-                var errors = new List<string>();
-                int imported = 0;
-                foreach (string file in dialog.FileNames)
-                {
-                    try
-                    {
-                        last = library.Import(file);
-                        imported++;
-                    }
-                    catch (Exception error)
-                    {
-                        errors.Add(System.IO.Path.GetFileName(file) + " · " + error.Message);
-                    }
-                }
-                RefreshGrid(last);
-                SetNotice(imported == 1 ? "1 sonido copiado a tu biblioteca." : imported + " sonidos copiados a tu biblioteca.");
-                if (errors.Count > 0)
-                    MessageBox.Show(this, string.Join(Environment.NewLine, errors), "Archivos sin importar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ImportFiles(dialog.FileNames);
             }
+        }
+
+        private void ImportFiles(string[] files)
+        {
+            if (files == null) return;
+            search.Clear();
+            Clip last = null;
+            var errors = new List<string>();
+            int imported = 0;
+            foreach (string file in files)
+            {
+                try
+                {
+                    last = library.Import(file);
+                    imported++;
+                }
+                catch (Exception error)
+                {
+                    errors.Add(System.IO.Path.GetFileName(file) + " · " + error.Message);
+                }
+            }
+            RefreshGrid(last);
+            SetNotice(imported == 1 ? "1 sonido copiado a tu biblioteca." : imported + " sonidos copiados a tu biblioteca.");
+            if (errors.Count > 0)
+                MessageBox.Show(this, string.Join(Environment.NewLine, errors), "Archivos sin importar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private bool Register(Clip clip)
@@ -496,24 +513,26 @@ namespace MadiSoundboard
             registered.Remove(id);
         }
 
-        private void Edit()
+        private void Edit(Clip clip, bool focusShortcut)
         {
-            Clip clip = SelectedClip;
-            if (clip == null)
-                return;
-            using (var editor = new ClipEditor(clip))
+            using (var editor = new ClipEditor(clip, focusShortcut))
             {
                 editor.Save = () => SaveEdit(clip, editor);
-                if (editor.ShowDialog(this) != DialogResult.OK)
-                    return;
+                editor.ShowDialog(this);
+                if (editor.RemoveRequested)
+                    Remove(clip);
+                else if (editor.DialogResult == DialogResult.OK)
+                {
+                    RefreshGrid(clip);
+                    SetNotice("Cambios guardados.");
+                }
             }
-            RefreshGrid(clip);
-            SetNotice("Cambios guardados.");
         }
 
         private string SaveEdit(Clip clip, ClipEditor editor)
         {
             uint key = clip.HotkeyKey, modifiers = clip.HotkeyModifiers;
+            byte[] cover = clip.Cover;
             string name = clip.Name;
             int volume = clip.Volume;
             bool wasUnavailable = unavailable.Contains(clip);
@@ -528,6 +547,7 @@ namespace MadiSoundboard
             {
                 if (changesKey && clip.HotkeyKey != 0 && !Register(clip))
                     throw new InvalidOperationException("Ese atajo está ocupado o reservado por Windows.");
+                clip.Cover = editor.Cover;
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
                 library.Save();
@@ -544,15 +564,15 @@ namespace MadiSoundboard
                     if (key != 0 && !wasUnavailable && !Register(clip))
                         unavailable.Add(clip);
                 }
+                clip.Cover = cover;
                 clip.Name = name;
                 clip.Volume = volume;
                 return error.Message;
             }
         }
 
-        private void Remove()
+        private void Remove(Clip clip)
         {
-            var clip = SelectedClip;
             if (clip == null || MessageBox.Show(this, "¿Eliminar «" + clip.Name + "» de la biblioteca?", Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;

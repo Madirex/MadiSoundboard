@@ -1,5 +1,5 @@
 #define AppName "Madi Soundboard"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 
 [Setup]
 AppId=MadiSoundboard
@@ -32,8 +32,8 @@ spanish.AutoStart=Iniciar Madi Soundboard con Windows
 english.AutoStart=Start Madi Soundboard with Windows
 spanish.OpenApp=Abrir Madi Soundboard
 english.OpenApp=Open Madi Soundboard
-spanish.DriverStatus=Configurando el micrófono para Discord (VB-CABLE de VB-Audio)…
-english.DriverStatus=Setting up the Discord microphone (VB-CABLE by VB-Audio)…
+spanish.DriverStatus=Configurando el micrófono virtual (VB-CABLE de VB-Audio)…
+english.DriverStatus=Setting up the virtual microphone (VB-CABLE by VB-Audio)…
 spanish.DriverError=Windows no ha confirmado la instalación de VB-CABLE. Puedes usar Madi Soundboard con auriculares y volver a ejecutar este instalador para reintentar.
 english.DriverError=Windows did not confirm the VB-CABLE installation. You can use Madi Soundboard with headphones and run this installer again to retry.
 spanish.DriverNotice=Se incluye VB-CABLE de VB-Audio (www.vb-cable.com). Es donationware y acepta contribuciones.

@@ -1,18 +1,22 @@
 # Madi Soundboard
 
-Tus sonidos locales en los auriculares y en Discord, junto con tu voz. Para Windows 10 y 11 de 64 bits.
+Tus sonidos locales en los auriculares y en cualquier aplicación que acepte un micrófono, junto con tu voz. Para Windows 10 y 11 de 64 bits.
 
 ## Instalar y usar
 
 1. Descarga y abre **MadiSoundboard-Setup-x64.exe** desde [GitHub Releases](https://github.com/Madirex/MadiSoundboard/releases/latest). El instalador incluye el micrófono virtual y deja activado **Iniciar con Windows**. Acepta el permiso de Windows y reinicia si el instalador lo pide.
 2. Abre **Madi Soundboard**, elige tu micro y tus auriculares y pulsa **Conectar audio**. Importa un WAV o MP3 y pulsa **Reproducir**. En **Editar sonido** puedes asignar un atajo global y ajustar su volumen.
-3. En **Discord → Ajustes de usuario → Voz y vídeo**, elige **CABLE Output** como entrada y tus auriculares como salida. Habla y lanza un clip en la [prueba de micrófono de Discord](https://support.discord.com/hc/es/articles/360020641332-Mic-Testing).
+3. En tu aplicación de voz, grabación o streaming, elige **CABLE Output** como entrada y tus auriculares como salida.
 
-La app aplica reducción de ruido **Alta**, **Suave** o **Desactivada** solo a tu voz. En Discord, desactiva Krisp, la cancelación de eco y el control automático de ganancia si aparecen, para evitar que vuelva a filtrar la mezcla. Usa **Actividad de voz** si quieres lanzar clips sin pulsar el botón de hablar. Si se recortan clips suaves, ajusta la [sensibilidad de entrada de Discord](https://support.discord.com/hc/es/articles/211376518-Voice-Input-Modes-101-Push-to-Talk-Voice-Activated).
+## Tu biblioteca
+
+Arrastra archivos a la ventana o pulsa **Añadir sonido**. Haz clic en una portada para reproducirla. Abre **•••** para cambiar la imagen, el nombre, el volumen o el atajo. Escribe parte del título en **Buscar** para encontrar un clip.
+
+En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación que recibe la mezcla vuelve a procesarla, desactiva allí la supresión de ruido y la ganancia automática.
 
 ## Versión portátil
 
-Descomprime **MadiSoundboard-Portable-x64.zip** y abre **MadiSoundboard.exe**. Puedes usar los auriculares desde el primer momento. Discord estará disponible si Windows ya tiene activado el micrófono incluido en el instalador.
+Descomprime **MadiSoundboard-Portable-x64.zip** y abre **MadiSoundboard.exe**. Puedes usar los auriculares desde el primer momento. La mezcla de voz y sonidos estará disponible si Windows ya tiene activado el micrófono incluido en el instalador.
 
 Los sonidos se copian a `%LOCALAPPDATA%\MadiSoundboard\Sonidos`. La reproducción, la mezcla y la reducción de ruido funcionan en el equipo, sin cuenta ni conexión. Para conservar tu biblioteca, guarda una copia de la carpeta `%LOCALAPPDATA%\MadiSoundboard`.
 
