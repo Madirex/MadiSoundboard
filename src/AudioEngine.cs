@@ -24,7 +24,7 @@ namespace MadiSoundboard
 
     internal sealed class AudioEngine : IDisposable
     {
-        private readonly AudioMix monitor = new AudioMix(0.1f);
+        private readonly AudioMix monitor = new AudioMix(0.1f) { VoiceLevel = 0f };
         private readonly AudioMix broadcast = new AudioMix();
         private readonly MMDeviceEnumerator devices = new MMDeviceEnumerator();
         private WaveOutEvent headphones;
@@ -32,6 +32,9 @@ namespace MadiSoundboard
         private WasapiCapture capture;
         private NoiseReduction noiseReduction;
         private MMDevice microphoneDevice;
+        private string micId;
+        private int noiseStrength;
+        private bool listening;
 
         public event Action<Exception> Failed;
         public bool HasVirtualMic { get { return virtualOutput != null; } }
@@ -43,6 +46,8 @@ namespace MadiSoundboard
             if (headphonesId == outputId)
                 throw new InvalidOperationException("Selecciona dispositivos distintos para los auriculares y el micrófono virtual.");
 
+            this.micId = micId;
+            this.noiseStrength = noiseStrength;
             headphones = OpenOutput(headphonesId, monitor);
             if (string.IsNullOrEmpty(outputId))
             {
@@ -50,9 +55,16 @@ namespace MadiSoundboard
                 return;
             }
 
+            virtualOutput = OpenOutput(outputId, broadcast);
+            StartMicrophone();
+            virtualOutput.Play();
+            headphones.Play();
+        }
+
+        private void StartMicrophone()
+        {
             if (string.IsNullOrEmpty(micId))
                 throw new InvalidOperationException("Selecciona tu micrófono físico.");
-            virtualOutput = OpenOutput(outputId, broadcast);
             microphoneDevice = devices.GetDevice(micId);
             capture = new WasapiCapture(microphoneDevice, true, 30);
             var input = new MicrophoneBuffer(capture.WaveFormat);
@@ -62,22 +74,62 @@ namespace MadiSoundboard
             if (voice.WaveFormat.SampleRate != AudioMix.SampleRate)
                 voice = new WdlResamplingSampleProvider(voice, AudioMix.SampleRate);
             noiseReduction = new NoiseReduction(voice, noiseStrength);
-            broadcast.Voice = new MonoToStereoSampleProvider(noiseReduction);
+            var processed = new MonoToStereoSampleProvider(noiseReduction);
+            if (HasVirtualMic)
+            {
+                var copy = new BufferedWaveProvider(processed.WaveFormat)
+                {
+                    BufferDuration = TimeSpan.FromMilliseconds(150),
+                    DiscardOnBufferOverflow = true
+                };
+                broadcast.Voice = processed;
+                broadcast.MonitorCopy = copy;
+                monitor.Voice = copy.ToSampleProvider();
+            }
+            else
+                monitor.Voice = processed;
             capture.DataAvailable += (sender, args) => input.AddSamples(args.Buffer, args.BytesRecorded);
             capture.RecordingStopped += (sender, args) => Report(args.Exception);
             capture.StartRecording();
-            virtualOutput.Play();
-            headphones.Play();
+        }
+
+        public void SetListening(bool enabled)
+        {
+            if (enabled == listening) return;
+            if (!HasVirtualMic)
+            {
+                if (enabled)
+                {
+                    try { StartMicrophone(); }
+                    catch { StopMicrophone(); throw; }
+                }
+                else StopMicrophone();
+            }
+            listening = enabled;
+            monitor.VoiceLevel = enabled ? broadcast.VoiceLevel : 0f;
+        }
+
+        private void StopMicrophone()
+        {
+            monitor.Voice = null;
+            if (capture != null) capture.Dispose();
+            if (noiseReduction != null) noiseReduction.Dispose();
+            if (microphoneDevice != null) microphoneDevice.Dispose();
+            capture = null;
+            noiseReduction = null;
+            microphoneDevice = null;
         }
 
         public void SetLevels(int sounds, int voice, bool muted)
         {
             monitor.SoundsLevel = broadcast.SoundsLevel = Math.Min(100, sounds) / 100f;
             broadcast.VoiceLevel = muted ? 0f : Math.Min(voice, 100) / 100f;
+            monitor.VoiceLevel = listening ? broadcast.VoiceLevel : 0f;
         }
 
         public void SetNoiseReduction(int strength)
         {
+            noiseStrength = strength;
             if (noiseReduction != null)
                 noiseReduction.Strength = strength;
         }
@@ -222,10 +274,8 @@ namespace MadiSoundboard
         {
             if (headphones != null) headphones.Dispose();
             if (virtualOutput != null) virtualOutput.Dispose();
-            if (capture != null) capture.Dispose();
-            if (noiseReduction != null) noiseReduction.Dispose();
+            StopMicrophone();
             StopClips();
-            if (microphoneDevice != null) microphoneDevice.Dispose();
             devices.Dispose();
         }
     }
@@ -363,7 +413,14 @@ namespace MadiSoundboard
         private readonly List<PlayingClip> clips = new List<PlayingClip>();
         private readonly object gate = new object();
         private float[] scratch = new float[0];
-        public ISampleProvider Voice;
+        private ISampleProvider voice;
+        private byte[] copyBytes = new byte[0];
+        public BufferedWaveProvider MonitorCopy;
+        public ISampleProvider Voice
+        {
+            get { return voice; }
+            set { lock (gate) voice = value; }
+        }
         public volatile float VoiceLevel = 1f;
         public volatile float SoundsLevel = 0.75f;
         public WaveFormat WaveFormat { get; private set; }
@@ -457,6 +514,14 @@ namespace MadiSoundboard
                 if (Voice != null)
                 {
                     int read = Voice.Read(scratch, 0, count);
+                    // Only one output advances RNNoise. The headphones drain a bounded copy.
+                    if (MonitorCopy != null)
+                    {
+                        int bytes = read * sizeof(float);
+                        if (copyBytes.Length < bytes) copyBytes = new byte[bytes];
+                        Buffer.BlockCopy(scratch, 0, copyBytes, 0, bytes);
+                        MonitorCopy.AddSamples(copyBytes, 0, bytes);
+                    }
                     float level = muteVoice ? 0f : VoiceLevel;
                     for (int i = 0; i < read; i++)
                         buffer[offset + i] = scratch[i] * level;

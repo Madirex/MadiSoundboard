@@ -33,6 +33,11 @@ namespace MadiSoundboard
         private readonly LevelField sounds;
         private readonly CheckBox mute = new Switch();
         private readonly CheckBox startup = new Switch();
+        private readonly Switch listen = new Switch();
+        private readonly NotifyIcon tray = new NotifyIcon();
+        private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
+        private bool exiting;
+        public bool StartInTray;
         private readonly Button connect;
         private readonly Button refresh;
         private AudioEngine audio;
@@ -108,6 +113,24 @@ namespace MadiSoundboard
                 }
             };
             Controls.Add(startup);
+            listen.SetBounds(322, 193, 265, 26);
+            listen.Text = "Escuchar mi micrófono";
+            listen.Checked = Settings.ListenToMic;
+            listen.Click += (sender, args) =>
+            {
+                try
+                {
+                    if (audio != null) audio.SetListening(listen.Checked);
+                    Settings.ListenToMic = listen.Checked;
+                    SaveSettings();
+                }
+                catch (Exception error)
+                {
+                    listen.Checked = Settings.ListenToMic;
+                    SetNotice("No se pudo activar la escucha: " + error.Message, true);
+                }
+            };
+            Controls.Add(listen);
             voice.ValueChanged += (sender, args) => UpdateLevels();
             sounds.ValueChanged += (sender, args) => UpdateLevels();
 
@@ -181,15 +204,52 @@ namespace MadiSoundboard
             notice.AutoEllipsis = true;
             Controls.Add(notice);
             UpdateRoute();
+            tray.Text = Text;
+            tray.Icon = Icon;
+            trayMenu.Items.Add("Abrir Madi Soundboard", null, (s, e) => RestoreFromTray());
+            trayMenu.Items.Add("Detener sonidos", null, (s, e) => StopSounds());
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("Salir", null, (s, e) => ExitApplication());
+            tray.ContextMenuStrip = trayMenu;
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) RestoreFromTray(); };
+        }
+
+        private void RestoreFromTray()
+        {
+            Show();
+            WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
+        private void ExitApplication()
+        {
+            exiting = true;
+            Close();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+            }
+            base.OnFormClosing(e);
         }
 
         protected override void OnShown(EventArgs args)
         {
             RefreshDevices();
-            mixer.Visible = true;
-            if (startup.Checked && !string.IsNullOrEmpty(Settings.Headphones) && SelectedId(headphones) == Settings.Headphones
-                && (string.IsNullOrEmpty(outputId) || (SelectedId(mic) == Settings.Microphone && outputId == Settings.VirtualOutput)))
+            tray.Visible = true;
+            bool missingHeadphones = !string.IsNullOrEmpty(Settings.Headphones) && SelectedId(headphones) != Settings.Headphones;
+            bool missingMic = !string.IsNullOrEmpty(Settings.Microphone) && SelectedId(mic) != Settings.Microphone;
+            if (missingHeadphones || missingMic)
+                SetNotice("Falta un dispositivo guardado. Revisa la selección en Audio.", true);
+            else
                 ToggleAudio();
+            mixer.Visible = audio == null;
+            if (StartInTray && audio != null) Hide();
+            else if (StartInTray) RestoreFromTray();
             foreach (var clip in Settings.Clips)
                 if (clip.HotkeyKey != 0 && !Register(clip))
                     unavailable.Add(clip);
@@ -204,6 +264,9 @@ namespace MadiSoundboard
             Disconnect();
             foreach (int id in registered.Keys)
                 Hotkeys.UnregisterHotKey(Handle, id);
+            tray.Visible = false;
+            tray.Dispose();
+            trayMenu.Dispose();
             playbackTimer.Dispose();
             tips.Dispose();
             base.OnFormClosed(args);
@@ -211,6 +274,11 @@ namespace MadiSoundboard
 
         protected override void WndProc(ref Message message)
         {
+            if (message.Msg == Program.RestoreMessage)
+            {
+                RestoreFromTray();
+                return;
+            }
             Clip clip;
             if (message.Msg == Hotkeys.Message && registered.TryGetValue(message.WParam.ToInt32(), out clip))
             {
@@ -397,6 +465,7 @@ namespace MadiSoundboard
                         }));
                 };
                 candidate.Start(SelectedId(headphones), outputId, SelectedId(mic), Settings.NoiseStrength);
+                candidate.SetListening(listen.Checked);
                 audio = candidate;
             }
             catch (Exception error)

@@ -5,10 +5,18 @@ Tus sonidos locales en los auriculares y en cualquier aplicación que acepte un 
 ## Instalar y usar
 
 1. Descarga y abre **MadiSoundboard-Setup-x64.exe** desde [GitHub Releases](https://github.com/Madirex/MadiSoundboard/releases/latest). El instalador incluye el micrófono virtual y permite activar **Iniciar con Windows**. Acepta el permiso de Windows y reinicia si el instalador lo pide.
-2. Abre **Madi Soundboard**, elige tu micro y tus auriculares y pulsa **Conectar audio**. Importa un WAV o MP3 y pulsa **Reproducir**. En **Editar sonido** puedes asignar un atajo global y ajustar su volumen.
+2. Abre **Madi Soundboard**. La app conecta el audio automáticamente y recuerda tus dispositivos. Importa un WAV o MP3 y pulsa su portada para reproducirlo.
 3. En tu aplicación de voz, grabación o streaming, elige **MadiCable (VB-Audio Virtual Cable)** como entrada y tus auriculares como salida.
 
 El instalador permite usar el nombre **MadiCable** y desactivar la salida adicional de 16 canales. Windows muestra una salida de reproducción para enviar la mezcla y un micrófono para recibirla. Si desmarcas la opción en una instalación nueva, el micrófono se llama **CABLE Output**. Para recuperar la salida multicanal, abre `mmsys.cpl`, entra en **Reproducción**, muestra los dispositivos deshabilitados y habilita **CABLE In 16ch**.
+
+## Audio y bandeja del sistema
+
+Abre **Audio** para cambiar los ajustes. Si quieres elegir otros dispositivos, pulsa **Desconectar audio**, selecciónalos y pulsa **Conectar audio**. Si falta un dispositivo guardado, el panel se abre para que puedas elegir otro.
+
+Activa **Escuchar mi micrófono** para oír tu voz con la reducción de ruido aplicada. La escucha local está desactivada inicialmente y se guarda en tu perfil.
+
+La **X** oculta la ventana. El micrófono, la mezcla y los atajos siguen activos. Haz clic en el icono junto al reloj para volver a abrir la app. Para cerrarla por completo, haz clic derecho en el icono y elige **Salir**. Con **Iniciar con Windows**, la app arranca en la bandeja.
 
 ## Tu biblioteca
 

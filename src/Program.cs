@@ -8,13 +8,13 @@ namespace MadiSoundboard
 {
     internal static class Program
     {
-        private const int RestoreWindow = 9;
+        public const int RestoreMessage = 0x8000 + 73;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindow(string className, string title);
 
         [DllImport("user32.dll")]
-        private static extern bool ShowWindowAsync(IntPtr window, int command);
+        private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr window);
@@ -59,7 +59,7 @@ namespace MadiSoundboard
                         IntPtr window = FindWindow(null, "Madi Soundboard");
                         if (window != IntPtr.Zero)
                         {
-                            ShowWindowAsync(window, RestoreWindow);
+                            PostMessage(window, RestoreMessage, IntPtr.Zero, IntPtr.Zero);
                             SetForegroundWindow(window);
                         }
                     }
@@ -70,7 +70,8 @@ namespace MadiSoundboard
                 {
                     var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MadiSoundboard");
                     var form = new MainForm(new Library(folder));
-                    if (Array.IndexOf(args, "--startup") >= 0)
+                    form.StartInTray = Array.IndexOf(args, "--startup") >= 0;
+                    if (form.StartInTray)
                         form.WindowState = FormWindowState.Minimized;
                     Application.Run(form);
                 }

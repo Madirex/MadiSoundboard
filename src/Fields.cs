@@ -54,6 +54,11 @@ namespace MadiSoundboard
     internal sealed class Choice : Button
     {
         public readonly List<object> Items = new List<object>();
+        private readonly ContextMenuStrip menu = new ContextMenuStrip
+        {
+            BackColor = Field.Fill, ShowImageMargin = false,
+            Padding = new Padding(4), Renderer = new MenuRenderer()
+        };
         private int index = -1;
         public event EventHandler SelectedIndexChanged;
         public int SelectedIndex
@@ -85,12 +90,11 @@ namespace MadiSoundboard
         {
             base.OnClick(e);
             if (Items.Count == 0) return;
-            var menu = new ContextMenuStrip
-            {
-                BackColor = Field.Fill, ForeColor = ForeColor, Font = Font,
-                ShowImageMargin = false, Padding = new Padding(4),
-                MinimumSize = new Size(Width, 0), Renderer = new MenuRenderer()
-            };
+            if (menu.Visible) return;
+            while (menu.Items.Count > 0) menu.Items[0].Dispose();
+            menu.ForeColor = ForeColor;
+            menu.Font = Font;
+            menu.MinimumSize = new Size(Width, 0);
             for (int i = 0; i < Items.Count; i++)
             {
                 int choice = i;
@@ -99,8 +103,13 @@ namespace MadiSoundboard
                 option.Padding = new Padding(10, 7, 10, 7);
                 option.Click += (sender, args) => SelectedIndex = choice;
             }
-            menu.Closed += (sender, args) => menu.Dispose();
             menu.Show(this, new Point(0, Height + 3));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) menu.Dispose();
+            base.Dispose(disposing);
         }
 
         private sealed class MenuRenderer : ToolStripProfessionalRenderer

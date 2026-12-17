@@ -42,6 +42,7 @@ namespace MadiSoundboard
         [DataMember] public int VoiceVolume = 100;
         [DataMember] public int SoundsVolume = 75;
         [DataMember] public bool Muted;
+        [DataMember] public bool ListenToMic;
         [DataMember] public int NoiseStrength = 2;
 
         [OnDeserializing]
