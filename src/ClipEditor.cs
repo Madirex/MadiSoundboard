@@ -10,7 +10,7 @@ namespace MadiSoundboard
     {
         private readonly TextBox name = new TextBox();
         private readonly TextBox shortcut = new TextBox();
-        private readonly NumericUpDown volume = new NumericUpDown();
+        private readonly LevelField volume = new LevelField();
         private readonly Label hint = new Label();
         public uint HotkeyModifiers { get; private set; }
         public uint HotkeyKey { get; private set; }
@@ -35,6 +35,7 @@ namespace MadiSoundboard
 
         public ClipEditor(Clip clip)
         {
+            DoubleBuffered = true;
             Item = clip;
             Size = new Size(326, 530);
             AutoScroll = true;
@@ -61,26 +62,22 @@ namespace MadiSoundboard
             Controls.Add(preview);
             ShowCover();
             name.Text = clip.Name;
-            name.SetBounds(101, 48, 196, 28);
             name.MaxLength = Math.Max(160, clip.Name.Length);
             name.AccessibleName = "Nombre del sonido";
-            Controls.Add(name);
+            Controls.Add(new Field(name, 101, 47, 196));
             AddButton("Miniatura", 101, 86, 108, ChooseCover);
             AddButton("Quitar", 216, 86, 81, () => { Cover = null; ShowCover(); TrySave(); });
 
             AddLabel("Volumen %", 16, 139, 102, 24);
-            volume.Maximum = 100;
-            volume.Increment = 5;
             volume.Value = Math.Max(0, Math.Min(100, clip.Volume));
-            volume.SetBounds(121, 136, 74, 26);
+            volume.SetBounds(199, 129, 98, 34);
             Controls.Add(volume);
             HotkeyKey = clip.HotkeyKey;
             HotkeyModifiers = clip.HotkeyModifiers;
-            shortcut.SetBounds(16, 174, 193, 26);
             shortcut.ReadOnly = true;
             shortcut.Cursor = Cursors.Hand;
             shortcut.AccessibleName = "Atajo global";
-            Controls.Add(shortcut);
+            Controls.Add(new Field(shortcut, 16, 170, 193));
             AddButton("Quitar", 216, 170, 81, () =>
             {
                 HotkeyModifiers = HotkeyKey = 0;
@@ -92,11 +89,6 @@ namespace MadiSoundboard
             hint.ForeColor = Color.FromArgb(185, 183, 210);
             Controls.Add(hint);
             ShowShortcut();
-            foreach (Control control in new Control[] { name, shortcut, volume })
-            {
-                control.ForeColor = ForeColor;
-                control.BackColor = Color.FromArgb(43, 42, 62);
-            }
             name.Leave += (sender, args) => { if (ClipName != Item.Name) TrySave(); };
             name.KeyDown += (sender, args) =>
             {
@@ -107,14 +99,10 @@ namespace MadiSoundboard
             volume.ValueChanged += (sender, args) => TrySave();
 
             AddLabel("Modo de reproducción", 16, 232, 280, 23);
-            var modes = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                BackColor = name.BackColor, ForeColor = ForeColor, AccessibleName = "Modo de reproducción"
-            };
+            var modes = new Choice { ForeColor = ForeColor, AccessibleName = "Modo de reproducción" };
             modes.Items.AddRange(new[] { "Reproducir y detener", "Reproducir y superponer",
                 "Reproducir y pausar", "Reproducir y reiniciar", "Pulsa para bucle" });
-            modes.SetBounds(16, 254, 281, 28);
+            modes.SetBounds(16, 253, 281, 34);
             modes.SelectedIndex = (int)clip.Mode;
             Controls.Add(modes);
             AddLabel("Opciones de reproducción", 16, 293, 280, 24);
@@ -147,7 +135,7 @@ namespace MadiSoundboard
 
         private CheckBox Option(string text, int y, bool value)
         {
-            var option = new CheckBox { Text = text, Checked = value };
+            var option = new Switch { Text = text, Checked = value };
             option.SetBounds(16, y, 280, 25);
             Controls.Add(option);
             return option;

@@ -19,9 +19,9 @@ namespace MadiSoundboard
         private Settings Settings { get { return library.Settings; } }
         private readonly Dictionary<int, Clip> registered = new Dictionary<int, Clip>();
         private readonly HashSet<Clip> unavailable = new HashSet<Clip>();
-        private readonly ComboBox mic = new ComboBox();
-        private readonly ComboBox headphones = new ComboBox();
-        private readonly ComboBox reduction = new ComboBox();
+        private readonly Choice mic = new Choice();
+        private readonly Choice headphones = new Choice();
+        private readonly Choice reduction = new Choice();
         private readonly FlowLayoutPanel grid = new FlowLayoutPanel();
         private readonly System.Windows.Forms.Panel mixer = new System.Windows.Forms.Panel();
         private readonly TextBox search = new TextBox();
@@ -29,10 +29,10 @@ namespace MadiSoundboard
         private readonly Label route = new Label();
         private readonly Label notice = new Label();
         private readonly Label count = new Label();
-        private readonly NumericUpDown voice;
-        private readonly NumericUpDown sounds;
-        private readonly CheckBox mute = new CheckBox();
-        private readonly CheckBox startup = new CheckBox();
+        private readonly LevelField voice;
+        private readonly LevelField sounds;
+        private readonly CheckBox mute = new Switch();
+        private readonly CheckBox startup = new Switch();
         private readonly Button connect;
         private readonly Button refresh;
         private AudioEngine audio;
@@ -86,10 +86,10 @@ namespace MadiSoundboard
 
             connect = AddButton("Conectar audio", 24, 150, 152, ToggleAudio, true);
             refresh = AddButton("Actualizar", 185, 150, 105, RefreshDevices);
-            AddLabel("Voz %", 351, 155, 55, 24, Secondary);
-            voice = AddVolume(407, Settings.VoiceVolume, "Volumen de voz");
-            AddLabel("Sonidos %", 497, 155, 80, 24, Secondary);
-            sounds = AddVolume(579, Settings.SoundsVolume, "Volumen general de sonidos");
+            AddLabel("Voz %", 322, 155, 55, 24, Secondary);
+            voice = AddVolume(375, Settings.VoiceVolume, "Volumen de voz");
+            AddLabel("Sonidos %", 484, 155, 80, 24, Secondary);
+            sounds = AddVolume(564, Settings.SoundsVolume, "Volumen general de sonidos");
             mute.SetBounds(678, 153, 212, 28);
             mute.Text = "Silenciar micrófono";
             mute.Checked = Settings.Muted;
@@ -134,12 +134,12 @@ namespace MadiSoundboard
             count.SetBounds(195, 21, 60, 25);
             count.ForeColor = Secondary;
             toolbar.Controls.Add(count);
-            var searchBox = new System.Windows.Forms.Panel { BackColor = Panel };
+            var searchBox = new Field();
             searchBox.SetBounds(265, 13, 268, 35);
-            searchBox.Controls.Add(new Label { Text = "Buscar", ForeColor = Secondary, Location = new Point(10, 7), Size = new Size(58, 24) });
+            searchBox.Controls.Add(new Label { Text = "Buscar", BackColor = Field.Fill, ForeColor = Secondary, Location = new Point(10, 7), Size = new Size(58, 24) });
             search.SetBounds(70, 8, 186, 24);
             search.BorderStyle = BorderStyle.None;
-            search.BackColor = Panel;
+            search.BackColor = Field.Fill;
             search.ForeColor = TextColor;
             search.AccessibleName = "Buscar sonidos";
             search.TextChanged += (sender, args) => RefreshGrid(null);
@@ -236,25 +236,21 @@ namespace MadiSoundboard
             return button;
         }
 
-        private void AddCombo(ComboBox combo, int x)
+        private void AddCombo(Choice combo, int x)
         {
-            combo.SetBounds(x, 109, 297, 29);
-            combo.DropDownStyle = ComboBoxStyle.DropDownList;
-            combo.DropDownWidth = 470;
-            combo.FlatStyle = FlatStyle.Flat;
-            combo.BackColor = Panel;
+            combo.SetBounds(x, 107, 297, 34);
             combo.ForeColor = TextColor;
             Controls.Add(combo);
         }
 
-        private NumericUpDown AddVolume(int x, int value, string name)
+        private LevelField AddVolume(int x, int value, string name)
         {
-            var control = new NumericUpDown
+            var control = new LevelField
             {
-                Maximum = 100, Increment = 5, Value = Math.Max(0, Math.Min(100, value)),
+                Value = Math.Max(0, Math.Min(100, value)),
                 AccessibleName = name, BackColor = Panel, ForeColor = TextColor
             };
-            control.SetBounds(x, 154, 64, 29);
+            control.SetBounds(x, 150, 98, 34);
             Controls.Add(control);
             return control;
         }
@@ -303,7 +299,7 @@ namespace MadiSoundboard
             public override string ToString() { return Name; }
         }
 
-        private static string SelectedId(ComboBox combo)
+        private static string SelectedId(Choice combo)
         {
             var item = combo.SelectedItem as Endpoint;
             return item == null ? null : item.Id;
@@ -332,7 +328,7 @@ namespace MadiSoundboard
             return physical == null ? null : physical.Id;
         }
 
-        private static void Fill(ComboBox combo, List<Endpoint> endpoints, string desired, string fallback)
+        private static void Fill(Choice combo, List<Endpoint> endpoints, string desired, string fallback)
         {
             combo.Items.Clear();
             combo.Items.AddRange(endpoints.ToArray());
@@ -559,8 +555,11 @@ namespace MadiSoundboard
 
         private void PositionEditor()
         {
-            grid.Width = ClientSize.Width - grid.Left - 13;
-            if (editor == null) return;
+            if (editor == null)
+            {
+                grid.Width = ClientSize.Width - grid.Left - 13;
+                return;
+            }
             editor.SetBounds(ClientSize.Width - 340, grid.Top, 326, grid.Height + 4);
             grid.Width = editor.Left - grid.Left - 8;
         }
@@ -577,9 +576,8 @@ namespace MadiSoundboard
         {
             if (editor == null || editor.Item != clip)
             {
-                CloseEditor();
-                var panel = new ClipEditor(clip);
-                editor = panel;
+                var previous = editor;
+                var panel = new ClipEditor(clip) { Visible = false };
                 panel.ShowStatus("Editar sonido");
                 panel.Dismiss = CloseEditor;
                 panel.Remove = () => Remove(clip);
@@ -601,9 +599,18 @@ namespace MadiSoundboard
                     if (error == null && rebuild) RefreshGrid(clip);
                     return error;
                 };
-                Controls.Add(panel);
-                PositionEditor();
-                panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+                SuspendLayout();
+                try
+                {
+                    editor = panel;
+                    PositionEditor();
+                    Controls.Add(panel);
+                    panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+                    panel.Visible = true;
+                    panel.BringToFront();
+                    if (previous != null) previous.Dispose();
+                }
+                finally { ResumeLayout(true); }
             }
             if (focusShortcut) editor.FocusShortcut();
             UpdatePlayback();
