@@ -6,6 +6,8 @@ using System.Runtime.Serialization.Json;
 
 namespace MadiSoundboard
 {
+    internal enum PlaybackMode { Stop, Overlay, Pause, Restart, Hold }
+
     [DataContract]
     internal sealed class Clip
     {
@@ -15,6 +17,17 @@ namespace MadiSoundboard
         [DataMember] public int Volume;
         [DataMember] public uint HotkeyModifiers;
         [DataMember] public uint HotkeyKey;
+        [DataMember] public PlaybackMode Mode;
+        [DataMember] public bool StopOthers = true;
+        [DataMember] public bool MuteOthers;
+        [DataMember] public bool MuteVoice;
+        [DataMember] public bool Loop;
+
+        [OnDeserializing]
+        private void SetDefaults(StreamingContext context)
+        {
+            StopOthers = true;
+        }
     }
 
     [DataContract]

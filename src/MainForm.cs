@@ -36,6 +36,12 @@ namespace MadiSoundboard
         private readonly Button connect;
         private readonly Button refresh;
         private AudioEngine audio;
+        private ClipEditor editor;
+        private readonly Timer playbackTimer = new Timer { Interval = 30 };
+        private readonly HashSet<Clip> triggered = new HashSet<Clip>();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int key);
         private string outputId;
         private int nextHotkey;
 
@@ -147,11 +153,13 @@ namespace MadiSoundboard
             grid.AutoScroll = true;
             grid.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Controls.Add(grid);
+            playbackTimer.Tick += (sender, args) => UpdatePlayback();
             mixer.VisibleChanged += (sender, args) =>
             {
                 toolbar.Top = mixer.Visible ? 234 : 78;
                 grid.Top = toolbar.Bottom + 3;
                 grid.Height = ClientSize.Height - grid.Top - 54;
+                PositionEditor();
             };
             AllowDrop = true;
             DragEnter += (sender, args) =>
@@ -188,6 +196,7 @@ namespace MadiSoundboard
             Disconnect();
             foreach (int id in registered.Keys)
                 Hotkeys.UnregisterHotKey(Handle, id);
+            playbackTimer.Dispose();
             tips.Dispose();
             base.OnFormClosed(args);
         }
@@ -197,8 +206,8 @@ namespace MadiSoundboard
             Clip clip;
             if (message.Msg == Hotkeys.Message && registered.TryGetValue(message.WParam.ToInt32(), out clip))
             {
-                if (audio != null && Enabled && Application.OpenForms.Count == 1)
-                    Play(clip);
+                if (audio != null && Enabled && Application.OpenForms.Count == 1 && (editor == null || !editor.CapturingShortcut))
+                    Play(clip, (int)clip.HotkeyKey);
                 return;
             }
             base.WndProc(ref message);
@@ -266,13 +275,13 @@ namespace MadiSoundboard
                 string shortcut = clip.HotkeyKey == 0 ? "Añadir atajo" : Hotkeys.Describe(clip.HotkeyModifiers, clip.HotkeyKey);
                 if (unavailable.Contains(clip))
                     shortcut += " (ocupado)";
-                var tile = new Tile(clip, shortcut, () => Play(clip), focus => Edit(clip, focus));
+                var tile = new Tile(clip, shortcut, key => Play(clip, key), focus => Edit(clip, focus));
                 tile.Tag = clip;
                 tips.SetToolTip(tile, clip.Name + "  ·  Clic derecho para editar");
                 grid.Controls.Add(tile);
                 visible++;
             }
-            grid.Controls.Add(new Tile(null, null, Import, null));
+            grid.Controls.Add(new Tile(null, null, key => Import(), null));
             count.Text = visible.ToString();
             grid.ResumeLayout();
             if (selected != null)
@@ -433,8 +442,9 @@ namespace MadiSoundboard
             catch (Exception error) { SetNotice("No se pudieron guardar los ajustes: " + error.Message, true); }
         }
 
-        private async void Play(Clip clip)
+        private async void Play(Clip clip, int key)
         {
+            Edit(clip, false);
             if (audio == null)
             {
                 mixer.Visible = true;
@@ -443,7 +453,9 @@ namespace MadiSoundboard
             }
             try
             {
-                await audio.Play(library.PathFor(clip), clip.Volume);
+                triggered.Add(clip);
+                playbackTimer.Start();
+                await audio.Play(library.PathFor(clip), clip, key);
             }
             catch (Exception error) { SetNotice("No se pudo reproducir «" + clip.Name + "»: " + error.Message, true); }
         }
@@ -516,20 +528,81 @@ namespace MadiSoundboard
             registered.Remove(id);
         }
 
+        private void UpdatePlayback()
+        {
+            triggered.RemoveWhere(clip =>
+            {
+                var current = audio == null ? null : audio.Current(clip);
+                if (current == null) return true;
+                if (current.HeldKey == 0 || (GetAsyncKeyState(current.HeldKey) & 0x8000) != 0)
+                    return false;
+                audio.Stop(clip);
+                return true;
+            });
+            foreach (Tile tile in grid.Controls)
+            {
+                var item = tile.Tag as Clip;
+                var current = item == null || audio == null ? null : audio.Current(item);
+                tile.SetPlaying(current != null && !current.Paused);
+            }
+            if (editor != null)
+            {
+                var current = audio == null ? null : audio.Current(editor.Item);
+                editor.ShowStatus(current == null ? "Editar sonido" : current.Paused ? "En pausa" : "●   Reproduciendo");
+            }
+            if (triggered.Count == 0) playbackTimer.Stop();
+        }
+
+        private void PositionEditor()
+        {
+            grid.Width = ClientSize.Width - grid.Left - 13;
+            if (editor == null) return;
+            editor.SetBounds(ClientSize.Width - 340, grid.Top, 326, grid.Height + 4);
+            grid.Width = editor.Left - grid.Left - 8;
+        }
+
+        private void CloseEditor()
+        {
+            var previous = editor;
+            editor = null;
+            if (previous != null) previous.Dispose();
+            PositionEditor();
+        }
+
         private void Edit(Clip clip, bool focusShortcut)
         {
-            using (var editor = new ClipEditor(clip, focusShortcut))
+            if (editor == null || editor.Item != clip)
             {
-                editor.Save = () => SaveEdit(clip, editor);
-                editor.ShowDialog(this);
-                if (editor.RemoveRequested)
-                    Remove(clip);
-                else if (editor.DialogResult == DialogResult.OK)
+                CloseEditor();
+                var panel = new ClipEditor(clip);
+                editor = panel;
+                panel.ShowStatus("Editar sonido");
+                panel.Dismiss = CloseEditor;
+                panel.Remove = () => Remove(clip);
+                PlaybackMode previousMode = clip.Mode;
+                panel.SaveOptions = () =>
                 {
-                    RefreshGrid(clip);
-                    SetNotice("Cambios guardados.");
-                }
+                    if (audio != null && previousMode != clip.Mode &&
+                        (previousMode == PlaybackMode.Overlay || previousMode == PlaybackMode.Hold ||
+                         previousMode == PlaybackMode.Pause || clip.Mode == PlaybackMode.Hold))
+                        audio.Stop(clip);
+                    previousMode = clip.Mode;
+                    SaveSettings();
+                };
+                panel.Save = () =>
+                {
+                    bool rebuild = clip.Cover != panel.Cover || clip.Name != panel.ClipName ||
+                        clip.HotkeyKey != panel.HotkeyKey || clip.HotkeyModifiers != panel.HotkeyModifiers;
+                    string error = SaveEdit(clip, panel);
+                    if (error == null && rebuild) RefreshGrid(clip);
+                    return error;
+                };
+                Controls.Add(panel);
+                PositionEditor();
+                panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
             }
+            if (focusShortcut) editor.FocusShortcut();
+            UpdatePlayback();
         }
 
         private string SaveEdit(Clip clip, ClipEditor editor)
@@ -582,7 +655,7 @@ namespace MadiSoundboard
             try
             {
                 if (audio != null)
-                    audio.StopClips();
+                    audio.Stop(clip);
                 library.Remove(clip);
                 SetNotice("Sonido eliminado.");
             }
@@ -592,6 +665,7 @@ namespace MadiSoundboard
             }
             if (!Settings.Clips.Contains(clip))
             {
+                CloseEditor();
                 Unregister(clip);
                 unavailable.Remove(clip);
                 RefreshGrid(null);

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace MadiSoundboard
 {
-    internal sealed class ClipEditor : Form
+    internal sealed class ClipEditor : UserControl
     {
         private readonly TextBox name = new TextBox();
         private readonly TextBox shortcut = new TextBox();
@@ -19,70 +19,147 @@ namespace MadiSoundboard
         public Func<string> Save;
 
         public byte[] Cover { get; private set; }
-        public bool RemoveRequested { get; private set; }
+        public readonly Clip Item;
+        public Action Remove;
+        public Action Dismiss;
+        public Action SaveOptions;
+        public bool CapturingShortcut { get { return shortcut.Focused; } }
+        public void FocusShortcut() { shortcut.Focus(); }
+        private readonly Label status = new Label();
+
+        public void ShowStatus(string value)
+        {
+            if (status.Text != value) status.Text = value;
+        }
         private readonly PictureBox preview = new PictureBox();
 
-        public ClipEditor(Clip clip, bool focusShortcut)
+        public ClipEditor(Clip clip)
         {
-            Text = "Editar sonido";
-            ClientSize = new Size(456, 415);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = MinimizeBox = ShowInTaskbar = false;
+            Item = clip;
+            Size = new Size(326, 530);
+            AutoScroll = true;
             Font = new Font("Segoe UI", 10);
-            BackColor = Color.FromArgb(22, 23, 33);
+            BackColor = Color.FromArgb(26, 26, 39);
             ForeColor = Color.FromArgb(246, 245, 255);
+            status.SetBounds(16, 13, 238, 24);
+            status.ForeColor = Color.FromArgb(123, 227, 188);
+            Controls.Add(status);
+            AddButton("×", 265, 6, 32, () => Dismiss());
 
-            AddLabel("Nombre", 18, 19, 418, 22);
-            name.Text = clip.Name;
-            name.SetBounds(18, 44, 418, 28);
-            name.MaxLength = Math.Max(160, clip.Name.Length);
-            Controls.Add(name);
-
-            AddLabel("Atajo global", 18, 83, 295, 22);
-            HotkeyKey = clip.HotkeyKey;
-            HotkeyModifiers = clip.HotkeyModifiers;
-            shortcut.SetBounds(18, 109, 301, 28);
-            shortcut.ReadOnly = true;
-            shortcut.Cursor = Cursors.Hand;
-            shortcut.AccessibleName = "Pulsa la combinación del atajo global";
-            Controls.Add(shortcut);
-            AddButton("Quitar atajo", 327, 106, 109, () =>
+            Cover = clip.Cover;
+            preview.SetBounds(16, 48, 74, 74);
+            preview.SizeMode = PictureBoxSizeMode.Zoom;
+            preview.BackColor = Color.FromArgb(43, 42, 62);
+            preview.Paint += (sender, args) =>
             {
-                HotkeyModifiers = HotkeyKey = 0;
-                ShowShortcut();
-            });
-            hint.SetBounds(18, 144, 418, 44);
-            hint.ForeColor = Color.FromArgb(178, 181, 202);
-            Controls.Add(hint);
-            ShowShortcut();
+                if (preview.Image == null)
+                    TextRenderer.DrawText(args.Graphics, "＋", Font, preview.ClientRectangle, ForeColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
+            preview.Click += (sender, args) => ChooseCover();
+            preview.Cursor = Cursors.Hand;
+            Controls.Add(preview);
+            ShowCover();
+            name.Text = clip.Name;
+            name.SetBounds(101, 48, 196, 28);
+            name.MaxLength = Math.Max(160, clip.Name.Length);
+            name.AccessibleName = "Nombre del sonido";
+            Controls.Add(name);
+            AddButton("Miniatura", 101, 86, 108, ChooseCover);
+            AddButton("Quitar", 216, 86, 81, () => { Cover = null; ShowCover(); TrySave(); });
 
-            AddLabel("Volumen del sonido %", 18, 193, 184, 28);
+            AddLabel("Volumen %", 16, 139, 102, 24);
             volume.Maximum = 100;
             volume.Increment = 5;
             volume.Value = Math.Max(0, Math.Min(100, clip.Volume));
-            volume.SetBounds(212, 190, 62, 28);
+            volume.SetBounds(121, 136, 74, 26);
             Controls.Add(volume);
-
-            Cover = clip.Cover;
-            preview.SetBounds(18, 230, 104, 104);
-            preview.SizeMode = PictureBoxSizeMode.Zoom;
-            preview.BackColor = Color.FromArgb(43, 42, 62);
-            Controls.Add(preview);
-            ShowCover();
-            AddButton("Elegir portada", 137, 245, 145, ChooseCover);
-            AddButton("Quitar portada", 137, 286, 145, () => { Cover = null; ShowCover(); });
+            HotkeyKey = clip.HotkeyKey;
+            HotkeyModifiers = clip.HotkeyModifiers;
+            shortcut.SetBounds(16, 174, 193, 26);
+            shortcut.ReadOnly = true;
+            shortcut.Cursor = Cursors.Hand;
+            shortcut.AccessibleName = "Atajo global";
+            Controls.Add(shortcut);
+            AddButton("Quitar", 216, 170, 81, () =>
+            {
+                HotkeyModifiers = HotkeyKey = 0;
+                ShowShortcut();
+                TrySave();
+            });
+            hint.SetBounds(16, 204, 281, 33);
+            hint.Font = new Font("Segoe UI", 9);
+            hint.ForeColor = Color.FromArgb(185, 183, 210);
+            Controls.Add(hint);
+            ShowShortcut();
             foreach (Control control in new Control[] { name, shortcut, volume })
             {
                 control.ForeColor = ForeColor;
                 control.BackColor = Color.FromArgb(43, 42, 62);
             }
-            if (focusShortcut)
-                Shown += (sender, args) => shortcut.Focus();
-            AddButton("Eliminar", 18, 361, 100, () => { RemoveRequested = true; Close(); }).ForeColor = Color.LightSalmon;
-            AcceptButton = AddButton("Guardar", 336, 361, 100, TrySave, true);
-            CancelButton = AddButton("Cancelar", 225, 361, 102, () => DialogResult = DialogResult.Cancel);
+            name.Leave += (sender, args) => { if (ClipName != Item.Name) TrySave(); };
+            name.KeyDown += (sender, args) =>
+            {
+                if (args.KeyCode != Keys.Enter) return;
+                args.SuppressKeyPress = true;
+                TrySave();
+            };
+            volume.ValueChanged += (sender, args) => TrySave();
+
+            AddLabel("Modo de reproducción", 16, 232, 280, 23);
+            var modes = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+                BackColor = name.BackColor, ForeColor = ForeColor, AccessibleName = "Modo de reproducción"
+            };
+            modes.Items.AddRange(new[] { "Reproducir y detener", "Reproducir y superponer",
+                "Reproducir y pausar", "Reproducir y reiniciar", "Pulsa para bucle" });
+            modes.SetBounds(16, 254, 281, 28);
+            modes.SelectedIndex = (int)clip.Mode;
+            Controls.Add(modes);
+            AddLabel("Opciones de reproducción", 16, 293, 280, 24);
+            var stop = Option("Detener otros sonidos", 316, clip.StopOthers);
+            var silence = Option("Silenciar otros sonidos", 343, clip.MuteOthers);
+            var voice = Option("Silenciar voz", 370, clip.MuteVoice);
+            var loop = Option("Bucle", 397, clip.Loop);
+            loop.Enabled = clip.Mode != PlaybackMode.Hold;
+            modes.SelectedIndexChanged += (sender, args) =>
+            {
+                clip.Mode = (PlaybackMode)modes.SelectedIndex;
+                loop.Enabled = clip.Mode != PlaybackMode.Hold;
+                SaveOptions();
+            };
+            stop.Click += (sender, args) =>
+            {
+                if (stop.Checked) silence.Checked = false;
+                UpdateOptions(stop, silence, voice, loop);
+            };
+            silence.Click += (sender, args) =>
+            {
+                if (silence.Checked) stop.Checked = false;
+                UpdateOptions(stop, silence, voice, loop);
+            };
+            voice.Click += (sender, args) => UpdateOptions(stop, silence, voice, loop);
+            loop.Click += (sender, args) => UpdateOptions(stop, silence, voice, loop);
+            AddButton("Eliminar", 16, 435, 103, () => Remove()).ForeColor = Color.LightSalmon;
+            AddButton("Listo", 190, 435, 107, () => { if (TrySave()) Dismiss(); }, true);
+        }
+
+        private CheckBox Option(string text, int y, bool value)
+        {
+            var option = new CheckBox { Text = text, Checked = value };
+            option.SetBounds(16, y, 280, 25);
+            Controls.Add(option);
+            return option;
+        }
+
+        private void UpdateOptions(CheckBox stop, CheckBox silence, CheckBox voice, CheckBox loop)
+        {
+            Item.StopOthers = stop.Checked;
+            Item.MuteOthers = silence.Checked;
+            Item.MuteVoice = voice.Checked;
+            Item.Loop = loop.Checked;
+            SaveOptions();
         }
 
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
@@ -107,6 +184,7 @@ namespace MadiSoundboard
             HotkeyKey = (uint)key;
             HotkeyModifiers = modifiers;
             ShowShortcut();
+            if (TrySave()) name.Focus();
             return true;
         }
 
@@ -130,6 +208,7 @@ namespace MadiSoundboard
                         Cover = stream.ToArray();
                     }
                     ShowCover();
+                    TrySave();
                 }
                 catch (Exception) { hint.Text = "No se pudo leer esa imagen. Prueba otra portada."; }
             }
@@ -157,13 +236,11 @@ namespace MadiSoundboard
             hint.Text = "Usa F1–F11 o una combinación con Ctrl o Alt.";
         }
 
-        private void TrySave()
+        private bool TrySave()
         {
             string error = ClipName.Length == 0 ? "Escribe un nombre para el sonido." : Save();
-            if (error == null)
-                DialogResult = DialogResult.OK;
-            else
-                hint.Text = error;
+            hint.Text = error ?? "Cambios guardados";
+            return error == null;
         }
 
         private void AddLabel(string text, int x, int y, int width, int height)

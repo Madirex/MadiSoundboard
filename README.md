@@ -12,7 +12,21 @@ Tus sonidos locales en los auriculares y en cualquier aplicación que acepte un 
 
 Arrastra archivos a la ventana o pulsa **Añadir sonido**. Haz clic en una portada para reproducirla. Abre **•••** para cambiar la imagen, el nombre, el volumen o el atajo. Escribe parte del título en **Buscar** para encontrar un clip.
 
-Cada sonido sustituye al anterior. Pulsa **Esc** para detener los clips. La salida de auriculares aplica una atenuación fija de 20 dB.
+## Reproducción
+
+Al lanzar un clip se abre su panel derecho. También puedes abrirlo con **•••**. Allí puedes editar la miniatura, el nombre, el volumen y el atajo. Los cambios se guardan por sonido.
+
+| Modo | Qué hace al volver a pulsar |
+| --- | --- |
+| Reproducir y detener (predeterminado) | Detiene el clip. El siguiente clic empieza desde el principio. |
+| Reproducir y superponer | Añade otra reproducción del mismo clip. |
+| Reproducir y pausar | Alterna entre pausa y continuación desde el mismo punto. |
+| Reproducir y reiniciar | Vuelve al principio inmediatamente. |
+| Pulsa para bucle | Mantén pulsada la portada o la tecla del atajo. Al soltarla se detiene. |
+
+**Detener otros sonidos** está activo inicialmente. Desmárcalo para combinar clips distintos. **Silenciar otros sonidos** los deja avanzar en silencio mientras suena el seleccionado. Estas dos opciones se excluyen entre sí. **Silenciar voz** suspende la voz durante el clip y respeta el silencio general del micro. **Bucle** repite el clip sin mantener pulsado el botón.
+
+Pulsa **Esc** en la ventana o **Detener** para cortar todos los clips. La salida de auriculares aplica una atenuación fija de 20 dB.
 
 En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación que recibe la mezcla vuelve a procesarla, desactiva allí la supresión de ruido y la ganancia automática.
 

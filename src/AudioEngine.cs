@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using NAudio.CoreAudioApi;
@@ -9,6 +10,18 @@ using NAudio.Wave.SampleProviders;
 
 namespace MadiSoundboard
 {
+    internal sealed class Playback
+    {
+        public readonly Clip Clip;
+        public readonly int HeldKey;
+        public volatile bool Paused;
+        public Playback(Clip clip, int heldKey)
+        {
+            Clip = clip;
+            HeldKey = heldKey;
+        }
+    }
+
     internal sealed class AudioEngine : IDisposable
     {
         private readonly AudioMix monitor = new AudioMix(0.1f);
@@ -69,40 +82,78 @@ namespace MadiSoundboard
                 noiseReduction.Strength = strength;
         }
 
-        private int generation;
-        private string preparedPath;
-        private Task<PlayingClip[]> preparation;
+        private readonly List<Playback> pending = new List<Playback>();
+        private string cachedPath;
+        private PlayingClip cached;
 
-        public async Task Play(string path, int volume)
+        public Playback Current(Clip clip)
         {
-            int request = ++generation;
-            // Reuse only fully decoded clips. Streaming readers need independent cursors.
-            if (preparedPath != path || preparation == null || preparation.IsFaulted)
+            return pending.LastOrDefault(p => p.Clip == clip) ?? monitor.Current(clip) ?? broadcast.Current(clip);
+        }
+
+        public void Stop(Clip clip)
+        {
+            pending.RemoveAll(p => p.Clip == clip);
+            monitor.Remove(clip, false);
+            broadcast.Remove(clip, false);
+        }
+
+        private void StopOtherClips(Clip clip)
+        {
+            pending.RemoveAll(p => p.Clip != clip);
+            monitor.Remove(clip, true);
+            broadcast.Remove(clip, true);
+        }
+
+        public async Task Play(string path, Clip clip, int key)
+        {
+            var current = Current(clip);
+            if (current != null && clip.Mode != PlaybackMode.Overlay)
             {
-                preparedPath = path;
-                preparation = Task.Run(() => PlayingClip.Prepare(path, volume, HasVirtualMic));
+                if (clip.Mode == PlaybackMode.Pause)
+                {
+                    if (current.Paused && clip.StopOthers) StopOtherClips(clip);
+                    current.Paused = !current.Paused;
+                    return;
+                }
+                Stop(clip);
+                if (clip.Mode != PlaybackMode.Restart)
+                    return;
             }
-            var pending = preparation;
-            preparation = null;
-            var pair = await pending;
-            if (request == generation && preparedPath == path && pair[0].IsBuffered)
-                preparation = pending;
-            if (pair[0].IsBuffered)
+
+            if (clip.StopOthers) StopOtherClips(clip);
+            if (pending.Count >= 16) return;
+            var playback = new Playback(clip, clip.Mode == PlaybackMode.Hold ? key : 0);
+            pending.Add(playback);
+            try
             {
-                var players = new PlayingClip[pair.Length];
-                for (int i = 0; i < pair.Length; i++)
-                    players[i] = pair[i].Restart(volume);
-                pair = players;
+                bool dual = HasVirtualMic;
+                PlayingClip[] pair;
+                if (cached != null && path == cachedPath)
+                {
+                    pair = dual ? new[] { cached.Restart(clip.Volume), cached.Restart(clip.Volume) }
+                                : new[] { cached.Restart(clip.Volume) };
+                }
+                else
+                    pair = await Task.Run(() => PlayingClip.Prepare(path, clip.Volume, dual));
+
+                if (!pending.Contains(playback))
+                {
+                    foreach (var reader in pair) reader.Dispose();
+                    return;
+                }
+                if (pair[0].IsBuffered)
+                {
+                    cached = pair[0].Restart(100);
+                    cachedPath = path;
+                }
+                if (dual) broadcast.Add(pair[1], playback);
+                monitor.Add(pair[0], playback);
             }
-            if (request != generation)
+            finally
             {
-                foreach (var clip in pair)
-                    clip.Dispose();
-                return;
+                pending.Remove(playback);
             }
-            if (pair.Length == 2)
-                broadcast.Add(pair[1]);
-            monitor.Add(pair[0]);
         }
 
         public static void ValidateClip(string path)
@@ -117,8 +168,7 @@ namespace MadiSoundboard
 
         public void StopClips()
         {
-            generation++;
-            preparation = null;
+            pending.Clear();
             monitor.Clear();
             broadcast.Clear();
         }
@@ -183,7 +233,8 @@ namespace MadiSoundboard
     internal sealed class PlayingClip : IDisposable
     {
         private readonly AudioFileReader reader;
-        private readonly ISampleProvider source;
+        private ISampleProvider source;
+        public Playback Playback;
         public readonly float Level;
 
         public PlayingClip(string path, int volume)
@@ -263,16 +314,37 @@ namespace MadiSoundboard
 
         public int Read(float[] buffer, int count)
         {
-            if (samples == null)
-                return source.Read(buffer, 0, count);
+            int total = 0;
+            bool rewound = false;
+            while (total < count)
+            {
+                int read = samples == null ? source.Read(buffer, total, count - total)
+                    : ReadBuffered(buffer, total, count - total);
+                total += read;
+                if (total == count || Playback == null || !(Playback.Clip.Loop || Playback.HeldKey != 0))
+                    break;
+                if (read == 0 && rewound) break;
+                rewound = true;
+                position = 0;
+                if (reader != null)
+                {
+                    reader.Position = 0;
+                    source = AudioMix.ConvertClip(reader);
+                }
+            }
+            return total;
+        }
+
+        private int ReadBuffered(float[] buffer, int offset, int count)
+        {
             int read = Math.Min(count, length - position);
-            Array.Copy(samples, position, buffer, 0, read);
+            Array.Copy(samples, position, buffer, offset, read);
             const int fade = 192;
             for (int i = 0; i < read; i++)
             {
                 int distance = Math.Min(position + i, length - 1 - position - i);
                 if (distance < fade)
-                    buffer[i] *= distance / (float)fade;
+                    buffer[offset + i] *= distance / (float)fade;
             }
             position += read;
             return read;
@@ -315,14 +387,40 @@ namespace MadiSoundboard
             return source;
         }
 
-        public void Add(PlayingClip clip)
+        public Playback Current(Clip item)
         {
             lock (gate)
             {
-                // A new trigger replaces the previous sound, avoiding additive overload.
-                foreach (var previous in clips)
-                    previous.Dispose();
-                clips.Clear();
+                for (int i = clips.Count - 1; i >= 0; i--)
+                    if (clips[i].Playback.Clip == item) return clips[i].Playback;
+                return null;
+            }
+        }
+
+        public void Remove(Clip item, bool others)
+        {
+            lock (gate)
+            {
+                for (int i = clips.Count - 1; i >= 0; i--)
+                {
+                    bool sameClip = clips[i].Playback.Clip == item;
+                    if (others == sameClip) continue;
+                    clips[i].Dispose();
+                    clips.RemoveAt(i);
+                }
+            }
+        }
+
+        public void Add(PlayingClip clip, Playback playback)
+        {
+            lock (gate)
+            {
+                if (clips.Count >= 16)
+                {
+                    clips[0].Dispose();
+                    clips.RemoveAt(0);
+                }
+                clip.Playback = playback;
                 clips.Add(clip);
             }
         }
@@ -343,21 +441,32 @@ namespace MadiSoundboard
             if (scratch.Length < count)
                 scratch = new float[count];
 
-            if (Voice != null)
-            {
-                int read = Voice.Read(scratch, 0, count);
-                float level = VoiceLevel;
-                for (int i = 0; i < read; i++)
-                    buffer[offset + i] = scratch[i] * level;
-            }
-
             float sounds = SoundsLevel;
             lock (gate)
             {
+                Clip solo = null;
+                bool muteVoice = false;
+                for (int i = clips.Count - 1; i >= 0; i--)
+                {
+                    var p = clips[i].Playback;
+                    if (p.Paused) continue;
+                    if (solo == null && p.Clip.MuteOthers) solo = p.Clip;
+                    muteVoice |= p.Clip.MuteVoice;
+                }
+                // Always drain capture, including when a sound temporarily mutes the voice.
+                if (Voice != null)
+                {
+                    int read = Voice.Read(scratch, 0, count);
+                    float level = muteVoice ? 0f : VoiceLevel;
+                    for (int i = 0; i < read; i++)
+                        buffer[offset + i] = scratch[i] * level;
+                }
                 for (int index = clips.Count - 1; index >= 0; index--)
                 {
                     var clip = clips[index];
-                    float level = clip.Level * sounds;
+                    if (clip.Playback.Paused) continue;
+                    var item = clip.Playback.Clip;
+                    float level = solo != null && solo != item ? 0 : sounds * Math.Min(100, item.Volume) / 100f;
                     int read = clip.Read(scratch, count);
                     for (int i = 0; i < read; i++)
                         buffer[offset + i] += scratch[i] * level;

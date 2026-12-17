@@ -36,7 +36,10 @@ namespace MadiSoundboard
     {
         private readonly Clip clip;
         private readonly string shortcut;
-        private readonly Action play;
+        private readonly Action<int> play;
+        private bool keyDown;
+        private bool playing;
+        private bool heldClick;
         private readonly Action<bool> edit;
         private readonly Bitmap cover;
         private readonly Color tint;
@@ -49,9 +52,10 @@ namespace MadiSoundboard
             Color.FromArgb(63, 117, 219), Color.FromArgb(166, 69, 196)
         };
 
-        public Tile(Clip item, string key, Action onPlay, Action<bool> onEdit)
+        public Tile(Clip item, string key, Action<int> onPlay, Action<bool> onEdit)
         {
             DoubleBuffered = true;
+            SetStyle(ControlStyles.StandardDoubleClick, false);
             Size = new Size(148, 192);
             Margin = new Padding(0, 0, 9, 14);
             Cursor = Cursors.Hand;
@@ -88,6 +92,13 @@ namespace MadiSoundboard
             TextRenderer.DrawText(g, value, font, new Rectangle(4, y, 140, 23), color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        public void SetPlaying(bool active)
+        {
+            if (playing == active) return;
+            playing = active;
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -131,13 +142,23 @@ namespace MadiSoundboard
                         }
                     }
                 }
-                if (hover || Focused)
+                if (hover || Focused || playing)
                 {
                     using (var shade = new SolidBrush(Color.FromArgb(105, Color.Black)))
                         g.FillRectangle(shade, bounds);
-                    g.FillPolygon(Brushes.White, new[] { new Point(64, 54), new Point(88, 69), new Point(64, 84) });
+                    if (playing && clip.Mode == PlaybackMode.Pause)
+                    {
+                        g.FillRectangle(Brushes.White, 62, 55, 8, 28);
+                        g.FillRectangle(Brushes.White, 78, 55, 8, 28);
+                    }
+                    else if (playing && clip.Mode == PlaybackMode.Stop)
+                        g.FillRectangle(Brushes.White, 62, 57, 24, 24);
+                    else
+                        g.FillPolygon(Brushes.White, new[] { new Point(64, 54), new Point(88, 69), new Point(64, 84) });
                 }
                 g.Restore(state);
+                if (playing)
+                    using (var outline = new Pen(Color.MediumAquamarine, 3)) g.DrawPath(outline, shape);
                 using (var dark = new SolidBrush(Color.FromArgb(155, Color.Black)))
                     g.FillEllipse(dark, 102, 10, 30, 30);
                 for (int i = 0; i < 3; i++)
@@ -149,23 +170,38 @@ namespace MadiSoundboard
 
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            heldClick = clip != null && clip.Mode == PlaybackMode.Hold && e.Button == MouseButtons.Left
+                && e.Y < 136 && !(e.X >= 98 && e.Y < 46);
+            if (heldClick) play((int)Keys.LButton);
+        }
+
         protected override void OnMouseClick(MouseEventArgs e)
         {
+            if (heldClick) return;
             if (clip != null && (e.Button == MouseButtons.Right || (e.X >= 98 && e.Y < 46) || e.Y >= 136))
                 edit(e.Y >= 164);
             else if (e.Button == MouseButtons.Left)
-                play();
+                play(0);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
-                play();
+            {
+                if (!keyDown) play((int)e.KeyCode);
+                keyDown = true;
+            }
             else if (e.KeyCode == Keys.F2 && clip != null)
                 edit(false);
             else
                 base.OnKeyDown(e);
         }
+
+        protected override void OnKeyUp(KeyEventArgs e) { keyDown = false; base.OnKeyUp(e); }
+        protected override void OnLostFocus(EventArgs e) { keyDown = false; base.OnLostFocus(e); }
 
         protected override void Dispose(bool disposing)
         {
