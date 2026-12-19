@@ -30,6 +30,8 @@ namespace MadiSoundboard
         private readonly Choice headphones = new Choice();
         private readonly Choice reduction = new Choice();
         private readonly FlowLayoutPanel grid = new FlowLayoutPanel();
+        private readonly FlowLayoutPanel groupsBar = new FlowLayoutPanel();
+        private string selectedGroupId;
         private readonly System.Windows.Forms.Panel mixer = new System.Windows.Forms.Panel();
         private readonly TextBox search = new TextBox();
         private readonly ToolTip tips = new ToolTip();
@@ -62,6 +64,7 @@ namespace MadiSoundboard
         {
             this.library = library;
             Text = "Madi Soundboard";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
             KeyPreview = true;
             KeyDown += (sender, args) => { if (args.KeyCode == Keys.Escape) StopSounds(); };
             Font = new Font("Segoe UI", 10);
@@ -153,7 +156,9 @@ namespace MadiSoundboard
             }
             mixer.Visible = false;
             AddButton("Audio", 858, 24, 116, () => mixer.Visible = !mixer.Visible).Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            AddButton("Personalizar", 735, 24, 115, CustomizeDeck).Anchor = AnchorStyles.Top | AnchorStyles.Right;
             route.Left -= 145;
+            route.Width = 370;
             var toolbar = new System.Windows.Forms.Panel();
             toolbar.SetBounds(0, 78, 1000, 65);
             toolbar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -187,7 +192,12 @@ namespace MadiSoundboard
             toolbar.Controls.Add(stop);
             toolbar.Controls.Add(add);
             stop.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            grid.SetBounds(23, 146, 964, 478);
+            groupsBar.SetBounds(23, 146, 964, 45);
+            groupsBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            groupsBar.AutoScroll = true;
+            groupsBar.WrapContents = false;
+            Controls.Add(groupsBar);
+            grid.SetBounds(23, 195, 964, 429);
             grid.AutoScroll = true;
             grid.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Controls.Add(grid);
@@ -195,7 +205,8 @@ namespace MadiSoundboard
             mixer.VisibleChanged += (sender, args) =>
             {
                 toolbar.Top = mixer.Visible ? 234 : 78;
-                grid.Top = toolbar.Bottom + 3;
+                groupsBar.Top = toolbar.Bottom + 3;
+                grid.Top = groupsBar.Bottom + 4;
                 grid.Height = ClientSize.Height - grid.Top - 54;
                 PositionEditor();
             };
@@ -271,6 +282,7 @@ namespace MadiSoundboard
             streamDeck = new StreamDeckBridge(
                 request => (string)Invoke((Func<string>)(() => HandleDeckRequest(request))),
                 () => { if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)ReleaseDeckKeys); });
+            RefreshGroups();
             RefreshGrid(null);
             if (unavailable.Count > 0)
                 SetNotice("Algunos atajos están ocupados. Puedes cambiarlos en Editar sonido.", true);
@@ -353,6 +365,7 @@ namespace MadiSoundboard
             int visible = 0;
             foreach (var clip in Settings.Clips)
             {
+                if (selectedGroupId != null && (selectedGroupId == "" ? clip.GroupId != null : clip.GroupId != selectedGroupId)) continue;
                 if (clip.Name.IndexOf(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) < 0)
                     continue;
                 int[] keys = Hotkeys.KeysFor(clip);
@@ -372,6 +385,126 @@ namespace MadiSoundboard
             {
                 var tile = grid.Controls.Cast<Control>().FirstOrDefault(item => item.Tag == selected);
                 if (tile != null) grid.ScrollControlIntoView(tile);
+            }
+        }
+
+        private void RefreshGroups()
+        {
+            groupsBar.SuspendLayout();
+            foreach (Control control in groupsBar.Controls.Cast<Control>().ToArray()) control.Dispose();
+            AddGroupChip("Todos", null, null);
+            AddGroupChip("Sin grupo", "", null);
+            foreach (var group in Settings.Groups)
+                AddGroupChip(group.Name, group.Id, group);
+            var create = AddButton("＋ Grupo", 0, 0, 104, () => EditGroup(null), true);
+            Controls.Remove(create);
+            create.Margin = new Padding(3, 3, 3, 3);
+            groupsBar.Controls.Add(create);
+            var folder = AddButton("＋ Carpeta", 0, 0, 110, ImportFolder);
+            Controls.Remove(folder);
+            folder.Margin = new Padding(3, 3, 3, 3);
+            groupsBar.Controls.Add(folder);
+            groupsBar.ResumeLayout();
+        }
+
+        private void AddGroupChip(string title, string id, SoundGroup group)
+        {
+            var chip = new Pill { Text = title, BackColor = selectedGroupId == id ? Accent : Panel,
+                ForeColor = TextColor, Width = Math.Max(95, Math.Min(190, TextRenderer.MeasureText(title, Font).Width + (group != null && group.Icon != null ? 54 : 26))), Height = 34,
+                Margin = new Padding(3), AccessibleName = "Grupo " + title };
+            if (group != null && group.Icon != null)
+            {
+                using (var stream = new MemoryStream(group.Icon))
+                using (var source = Image.FromStream(stream)) chip.Image = new Bitmap(source, 25, 25);
+                var image = chip.Image;
+                chip.Disposed += (sender, args) => image.Dispose();
+            }
+            chip.Click += (sender, args) => { selectedGroupId = id; RefreshGroups(); RefreshGrid(null); };
+            if (group != null)
+            {
+                chip.MouseUp += (sender, args) =>
+                {
+                    if (args.Button == MouseButtons.Right && IsHandleCreated)
+                        BeginInvoke((Action)(() => EditGroup(group)));
+                };
+                tips.SetToolTip(chip, "Clic derecho para cambiar nombre o icono");
+            }
+            groupsBar.Controls.Add(chip);
+        }
+
+        private void EditGroup(SoundGroup group)
+        {
+            using (var dialog = new Form { Text = group == null ? "Nuevo grupo" : "Editar grupo", ClientSize = new Size(360, 185),
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, BackColor = Panel, ForeColor = TextColor, Font = Font })
+            {
+                var name = new TextBox { Text = group == null ? "" : group.Name, MaxLength = 80 };
+                dialog.Controls.Add(new Label { Text = "Nombre del grupo", ForeColor = Secondary, Bounds = new Rectangle(20, 15, 320, 24) });
+                dialog.Controls.Add(new Field(name, 20, 42, 320));
+                string iconPath = null;
+                var icon = new Pill { Text = "Elegir icono", BackColor = Accent, ForeColor = TextColor, Bounds = new Rectangle(20, 91, 150, 34) };
+                icon.Click += (sender, args) =>
+                {
+                    using (var picker = new OpenFileDialog { Filter = "Imagen|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+                        if (picker.ShowDialog(dialog) == DialogResult.OK) { iconPath = picker.FileName; icon.Text = "Icono elegido ✓"; }
+                };
+                dialog.Controls.Add(icon);
+                var save = new Pill { Text = "Guardar", BackColor = Accent, ForeColor = TextColor, Bounds = new Rectangle(218, 136, 122, 34) };
+                save.Click += (sender, args) =>
+                {
+                    try
+                    {
+                        if (name.Text.Trim().Length == 0) throw new InvalidDataException("Escribe un nombre para el grupo.");
+                        if (group == null) group = library.CreateGroup(name.Text);
+                        else { group.Name = name.Text.Trim(); library.Save(); }
+                        if (iconPath != null) library.SetGroupIcon(group, Library.ImageBytes(iconPath));
+                        selectedGroupId = group.Id;
+                        dialog.DialogResult = DialogResult.OK;
+                    }
+                    catch (Exception error) { MessageBox.Show(dialog, error.Message, "Grupo", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                };
+                dialog.Controls.Add(save);
+                dialog.AcceptButton = save;
+                if (dialog.ShowDialog(this) == DialogResult.OK) { RefreshGroups(); RefreshGrid(null); }
+            }
+        }
+
+        private void ImportFolder()
+        {
+            using (var dialog = new FolderBrowserDialog { Description = "Elige una carpeta de sonidos" })
+                if (dialog.ShowDialog(this) == DialogResult.OK) ImportFiles(new[] { dialog.SelectedPath });
+        }
+
+        private void CustomizeDeck()
+        {
+            using (var dialog = new Form { Text = "Personalizar Stream Deck", ClientSize = new Size(380, 210),
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, BackColor = Panel, ForeColor = TextColor, Font = Font })
+            {
+                dialog.Controls.Add(new Label { Text = "Fuente del título", ForeColor = Secondary, Bounds = new Rectangle(20, 16, 330, 23) });
+                var fonts = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Field.Fill,
+                    ForeColor = TextColor, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(20, 41, 340, 32) };
+                var installed = new System.Drawing.Text.InstalledFontCollection();
+                fonts.Items.AddRange(installed.Families.Select(item => item.Name).OrderBy(item => item).Cast<object>().ToArray());
+                fonts.SelectedItem = Settings.DeckFont ?? "Impact";
+                if (fonts.SelectedIndex < 0) fonts.SelectedItem = "Impact";
+                dialog.Controls.Add(fonts);
+                dialog.Controls.Add(new Label { Text = "Posición del título", ForeColor = Secondary, Bounds = new Rectangle(20, 88, 330, 23) });
+                var positions = new Choice { ForeColor = TextColor, Bounds = new Rectangle(20, 112, 340, 34) };
+                positions.Items.AddRange(new[] { "Arriba", "Centro", "Abajo" });
+                positions.SelectedIndex = Settings.DeckPosition == "middle" ? 1 : Settings.DeckPosition == "bottom" ? 2 : 0;
+                dialog.Controls.Add(positions);
+                var save = new Pill { Text = "Guardar", BackColor = Accent, ForeColor = TextColor, Bounds = new Rectangle(238, 161, 122, 34) };
+                save.Click += (sender, args) =>
+                {
+                    Settings.DeckFont = fonts.SelectedItem as string ?? "Impact";
+                    Settings.DeckPosition = positions.SelectedIndex == 1 ? "middle" : positions.SelectedIndex == 2 ? "bottom" : "top";
+                    SaveSettings();
+                    dialog.DialogResult = DialogResult.OK;
+                };
+                dialog.Controls.Add(save);
+                dialog.AcceptButton = save;
+                dialog.ShowDialog(this);
             }
         }
 
@@ -536,21 +669,47 @@ namespace MadiSoundboard
             [DataMember] public string id;
             [DataMember] public string name;
             [DataMember] public string cover;
+            [DataMember] public string groupId;
+        }
+
+        [DataContract]
+        private sealed class DeckGroup
+        {
+            [DataMember] public string id;
+            [DataMember] public string name;
+        }
+
+        [DataContract]
+        private sealed class DeckCatalog
+        {
+            [DataMember] public DeckSound[] sounds;
+            [DataMember] public DeckGroup[] groups;
+            [DataMember] public string font;
+            [DataMember] public string position;
+        }
+
+        private static string Json<T>(T value)
+        {
+            using (var stream = new MemoryStream())
+            {
+                new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value);
+                return Encoding.UTF8.GetString(stream.ToArray());
+            }
         }
 
         private string HandleDeckRequest(string request)
         {
-            if (request == "list")
+            if (request == "list" || request == "catalog")
             {
                 var sounds = Settings.Clips.Select(clip => new DeckSound {
                     id = clip.Id, name = clip.Name,
-                    cover = clip.Cover == null ? null : Path.ChangeExtension(library.PathFor(clip), ".jpg")
+                    cover = clip.Cover == null ? null : Path.ChangeExtension(library.PathFor(clip), ".jpg"),
+                    groupId = clip.GroupId
                 }).ToArray();
-                using (var stream = new MemoryStream())
-                {
-                    new DataContractJsonSerializer(typeof(DeckSound[])).WriteObject(stream, sounds);
-                    return Encoding.UTF8.GetString(stream.ToArray());
-                }
+                if (request == "list") return Json(sounds);
+                return Json(new DeckCatalog { sounds = sounds,
+                    groups = Settings.Groups.Select(group => new DeckGroup { id = group.Id, name = group.Name }).ToArray(),
+                    font = Settings.DeckFont ?? "Impact", position = Settings.DeckPosition ?? "top" });
             }
             if (request == "stop")
             {
@@ -630,14 +789,28 @@ namespace MadiSoundboard
             {
                 try
                 {
-                    last = library.Import(file);
-                    imported++;
+                    if (Directory.Exists(file))
+                    {
+                        var group = library.CreateGroup(Path.GetFileName(file.TrimEnd(Path.DirectorySeparatorChar)));
+                        string icon = new[] { "folder.jpg", "cover.jpg", "icon.png", "icon.jpg", "group.jpg" }
+                            .Select(name => Path.Combine(file, name)).FirstOrDefault(File.Exists);
+                        if (icon != null) library.SetGroupIcon(group, Library.ImageBytes(icon));
+                        selectedGroupId = group.Id;
+                        foreach (string sound in Directory.EnumerateFiles(file, "*", SearchOption.AllDirectories)
+                            .Where(path => new[] { ".wav", ".mp3" }.Contains(Path.GetExtension(path).ToLowerInvariant())))
+                        {
+                            try { last = library.Import(sound, group.Id); imported++; }
+                            catch (Exception error) { errors.Add(Path.GetFileName(sound) + " · " + error.Message); }
+                        }
+                    }
+                    else { last = library.Import(file, selectedGroupId == "" ? null : selectedGroupId); imported++; }
                 }
                 catch (Exception error)
                 {
                     errors.Add(System.IO.Path.GetFileName(file) + " · " + error.Message);
                 }
             }
+            RefreshGroups();
             RefreshGrid(last);
             SetNotice(imported == 1 ? "1 sonido copiado a tu biblioteca." : imported + " sonidos copiados a tu biblioteca.");
             if (errors.Count > 0)
@@ -730,7 +903,7 @@ namespace MadiSoundboard
             if (editor == null || editor.Item != clip)
             {
                 var previous = editor;
-                var panel = new ClipEditor(clip) { Visible = false };
+                var panel = new ClipEditor(clip, Settings.Groups) { Visible = false };
                 panel.ShowStatus("Editar sonido");
                 panel.Dismiss = CloseEditor;
                 panel.Remove = () => Remove(clip);
@@ -746,7 +919,7 @@ namespace MadiSoundboard
                 };
                 panel.Save = () =>
                 {
-                    bool rebuild = clip.Cover != panel.Cover || clip.Name != panel.ClipName ||
+                    bool rebuild = clip.Cover != panel.Cover || clip.Name != panel.ClipName || clip.GroupId != panel.GroupId ||
                         !Hotkeys.KeysFor(clip).SequenceEqual(panel.HotkeyKeys);
                     string error = SaveEdit(clip, panel);
                     if (error == null && rebuild) RefreshGrid(clip);
@@ -775,6 +948,7 @@ namespace MadiSoundboard
             uint legacyKey = clip.HotkeyKey, modifiers = clip.HotkeyModifiers;
             byte[] cover = clip.Cover;
             string name = clip.Name;
+            string groupId = clip.GroupId;
             int volume = clip.Volume;
             bool wasUnavailable = unavailable.Contains(clip);
             bool changesKey = !key.SequenceEqual(editor.HotkeyKeys) || wasUnavailable;
@@ -791,7 +965,8 @@ namespace MadiSoundboard
                 clip.Cover = editor.Cover;
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
-                library.SaveClip(clip, name, cover);
+                clip.GroupId = editor.GroupId;
+                library.SaveClip(clip, name, cover, groupId);
                 unavailable.Remove(clip);
                 return null;
             }
@@ -808,6 +983,7 @@ namespace MadiSoundboard
                 }
                 clip.Cover = cover;
                 clip.Name = name;
+                clip.GroupId = groupId;
                 clip.Volume = volume;
                 return error.Message;
             }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -12,6 +14,7 @@ namespace MadiSoundboard
     [DataContract]
     internal sealed class Clip
     {
+        [DataMember(EmitDefaultValue = false)] public string GroupId;
         [DataMember] public string FileName;
         [DataMember] public string Name;
         [DataMember(Name = "Cover", EmitDefaultValue = false)] internal byte[] LegacyCover;
@@ -35,9 +38,22 @@ namespace MadiSoundboard
     }
 
     [DataContract]
+    internal sealed class SoundGroup
+    {
+        [DataMember] public string Id;
+        [DataMember] public string Name;
+        [DataMember] public string FolderName;
+        public byte[] Icon;
+        public override string ToString() { return Name; }
+    }
+
+    [DataContract]
     internal sealed class Settings
     {
         [DataMember] public List<Clip> Clips = new List<Clip>();
+        [DataMember] public List<SoundGroup> Groups = new List<SoundGroup>();
+        [DataMember] public string DeckFont = "Impact";
+        [DataMember] public string DeckPosition = "top";
         [DataMember] public string Headphones;
         [DataMember] public string VirtualOutput;
         [DataMember] public string Microphone;
@@ -53,6 +69,9 @@ namespace MadiSoundboard
             VoiceVolume = 100;
             SoundsVolume = 75;
             NoiseStrength = 2;
+            Groups = new List<SoundGroup>();
+            DeckFont = "Impact";
+            DeckPosition = "top";
         }
     }
 
@@ -73,7 +92,13 @@ namespace MadiSoundboard
 
             Directory.CreateDirectory(ProfileFolder);
             Settings = File.Exists(settingsFile) ? Load(settingsFile) : new Settings();
+            if (Settings.Groups == null) Settings.Groups = new List<SoundGroup>();
             bool changed = false;
+            foreach (var group in Settings.Groups)
+            {
+                string icon = Path.Combine(GroupFolder(group), "__group_icon.jpg");
+                if (File.Exists(icon)) group.Icon = File.ReadAllBytes(icon);
+            }
             foreach (var clip in Settings.Clips)
             {
                 if (string.IsNullOrEmpty(clip.Id)) { clip.Id = Guid.NewGuid().ToString("N"); changed = true; }
@@ -157,7 +182,73 @@ namespace MadiSoundboard
 
         public string PathFor(Clip clip)
         {
-            return AudioPath(ProfileFolder, clip.FileName);
+            return AudioPath(FolderFor(clip.GroupId), clip.FileName);
+        }
+
+        public string FolderFor(string groupId)
+        {
+            var group = Settings.Groups.FirstOrDefault(item => item.Id == groupId);
+            return group == null ? ProfileFolder : GroupFolder(group);
+        }
+
+        private string GroupFolder(SoundGroup group)
+        {
+            if (string.IsNullOrEmpty(group.FolderName) || group.FolderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || group.FolderName == "." || group.FolderName == "..")
+                throw new InvalidDataException("La carpeta del grupo no es válida.");
+            return Path.Combine(ProfileFolder, group.FolderName);
+        }
+
+        public SoundGroup CreateGroup(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) throw new InvalidDataException("Escribe un nombre para el grupo.");
+            string folder = AvailableFolderName(name);
+            var group = new SoundGroup { Id = Guid.NewGuid().ToString("N"), Name = name, FolderName = folder };
+            Directory.CreateDirectory(GroupFolder(group));
+            Settings.Groups.Add(group);
+            try { Save(); }
+            catch { Settings.Groups.Remove(group); Directory.Delete(GroupFolder(group)); throw; }
+            return group;
+        }
+
+        private string AvailableFolderName(string name)
+        {
+            string stem = new string(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Trim().TrimEnd('.', ' ');
+            if (stem.Length == 0) stem = "Group";
+            if (System.Text.RegularExpressions.Regex.IsMatch(stem, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) stem = "_" + stem;
+            if (stem.Length > 70) stem = stem.Substring(0, 70).TrimEnd('.', ' ');
+            for (int i = 1; ; i++)
+            {
+                string candidate = i == 1 ? stem : stem + " (" + i + ")";
+                if (!Directory.Exists(Path.Combine(ProfileFolder, candidate)) && !File.Exists(Path.Combine(ProfileFolder, candidate)))
+                    return candidate;
+            }
+        }
+
+        public void SetGroupIcon(SoundGroup group, byte[] icon)
+        {
+            string path = Path.Combine(GroupFolder(group), "__group_icon.jpg");
+            if (icon == null) File.Delete(path);
+            else WriteImage(path, icon);
+            group.Icon = icon;
+        }
+
+        public static byte[] ImageBytes(string path)
+        {
+            using (var original = Image.FromFile(path))
+            using (var square = new Bitmap(300, 300))
+            using (var graphics = Graphics.FromImage(square))
+            using (var stream = new MemoryStream())
+            {
+                int side = Math.Min(original.Width, original.Height);
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.DrawImage(original, new Rectangle(0, 0, 300, 300),
+                    (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
+                square.Save(stream, ImageFormat.Jpeg);
+                return stream.ToArray();
+            }
         }
 
         private static string AvailableName(string folder, string name, string extension, string current)
@@ -184,16 +275,18 @@ namespace MadiSoundboard
             }
         }
 
-        public void SaveClip(Clip clip, string previousName, byte[] previousCover)
+        public void SaveClip(Clip clip, string previousName, byte[] previousCover, string previousGroupId = null)
         {
             string original = clip.FileName;
-            string source = PathFor(clip);
-            string targetName = clip.Name == previousName ? original :
-                AvailableName(ProfileFolder, clip.Name, Path.GetExtension(original), original);
-            string target = AudioPath(ProfileFolder, targetName);
+            string source = AudioPath(FolderFor(previousGroupId), original);
+            string folder = FolderFor(clip.GroupId);
+            string current = string.Equals(FolderFor(previousGroupId), folder, StringComparison.OrdinalIgnoreCase) ? original : null;
+            string targetName = clip.Name == previousName && current != null ? original :
+                AvailableName(folder, clip.Name, Path.GetExtension(original), current);
+            string target = AudioPath(FolderFor(clip.GroupId), targetName);
             string oldImage = Path.ChangeExtension(source, ".jpg");
             string image = Path.ChangeExtension(target, ".jpg");
-            bool renamed = original != targetName;
+            bool renamed = !string.Equals(source, target, StringComparison.OrdinalIgnoreCase);
             bool writeCover = clip.Cover != null && (renamed || previousCover != clip.Cover);
             bool copied = false;
             bool written = false;
@@ -248,7 +341,7 @@ namespace MadiSoundboard
             finally { File.Delete(temp); }
         }
 
-        public Clip Import(string source)
+        public Clip Import(string source, string groupId = null)
         {
             var extension = Path.GetExtension(source).ToLowerInvariant();
             if (!IsAudio(extension))
@@ -256,7 +349,8 @@ namespace MadiSoundboard
 
             var clip = new Clip
             {
-                FileName = AvailableName(ProfileFolder, Path.GetFileNameWithoutExtension(source), extension, null),
+                GroupId = groupId,
+                FileName = AvailableName(FolderFor(groupId), Path.GetFileNameWithoutExtension(source), extension, null),
                 Name = Path.GetFileNameWithoutExtension(source),
                 Id = Guid.NewGuid().ToString("N"),
                 HotkeyKeys = new int[0],
@@ -273,6 +367,17 @@ namespace MadiSoundboard
                     input.CopyTo(output);
                 }
                 AudioEngine.ValidateClip(destination);
+                string coverSource = new[] { ".jpg", ".jpeg", ".png", ".webp" }
+                    .Select(ext => Path.ChangeExtension(source, ext)).FirstOrDefault(File.Exists);
+                if (coverSource != null)
+                {
+                    try
+                    {
+                        clip.Cover = ImageBytes(coverSource);
+                        WriteImage(Path.ChangeExtension(destination, ".jpg"), clip.Cover);
+                    }
+                    catch (Exception) { clip.Cover = null; }
+                }
                 Settings.Clips.Add(clip);
                 Save();
             }
@@ -280,6 +385,7 @@ namespace MadiSoundboard
             {
                 Settings.Clips.Remove(clip);
                 if (created) File.Delete(destination);
+                File.Delete(Path.ChangeExtension(destination, ".jpg"));
                 throw;
             }
             return clip;

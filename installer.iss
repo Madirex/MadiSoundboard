@@ -1,5 +1,5 @@
 #define AppName "Madi Soundboard"
-#define AppVersion "0.6.0"
+#define AppVersion "0.7.0"
 
 [Setup]
 AppId=MadiSoundboard
@@ -20,6 +20,7 @@ OutputDir={#DistDir}
 OutputBaseFilename=MadiSoundboard-Setup-x64
 Compression=lzma2
 SolidCompression=yes
+SetupIconFile=assets\MadiSoundboard.ico
 UninstallDisplayIcon={app}\MadiSoundboard.exe
 CloseApplications=yes
 RestartApplications=no

@@ -6,36 +6,88 @@ label{display:block;color:#b9b8cb;margin-bottom:8px}
 select,button{box-sizing:border-box;width:100%;padding:8px;border-radius:6px;border:1px solid #525267;background:#33333f;color:#fff;font:inherit}
 button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
 </style></head>
-<body><label for="sounds">Sonido de Madi Soundboard</label><select id="sounds"><option value="">Cargando…</option></select>
+<body><label for="groups">Grupo</label><select id="groups"><option value="">Cargando…</option></select>
+<label for="sounds" style="margin-top:14px">Sonido de Madi Soundboard</label><select id="sounds"><option value="">Cargando…</option></select>
 <button id="refresh">Actualizar biblioteca</button><p id="status"></p>
 <script>
-let ws, context, action, settings = {};
-const select = document.getElementById("sounds");
-const status = document.getElementById("status");
-function send(event, payload) { ws.send(JSON.stringify({ event, context, action, payload })); }
-function refresh() { if (ws?.readyState === WebSocket.OPEN) send("sendToPlugin", { list: true }); }
-document.getElementById("refresh").onclick = refresh;
-select.onchange = () => { settings = { soundId: select.value }; send("setSettings", settings); };
-function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
-    const details = JSON.parse(actionInfo);
-    context = details.context || uuid;
-    action = details.action;
-    settings = details.payload.settings || {};
-    ws = new WebSocket("ws://127.0.0.1:" + port);
-    ws.onopen = () => {
-        ws.send(JSON.stringify({ event: registerEvent, uuid }));
-        refresh();
-    };
-    ws.onmessage = ({ data }) => {
-        const message = JSON.parse(data);
-        if (message.event !== "sendToPropertyInspector") return;
-        const { sounds, connected } = message.payload;
+(function () {
+    let ws, context, action, settings = {}, deadline;
+    const select = document.getElementById("sounds");
+    const groupSelect = document.getElementById("groups");
+    let catalogSounds = [];
+    const status = document.getElementById("status");
+    function report(message) {
+        clearTimeout(deadline);
+        status.textContent = message;
+        if (select.options.length === 1 && !select.value)
+            select.options[0].textContent = "Seleccionar sonido…";
+    }
+    function send(event, payload) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            report("Stream Deck está desconectado. Vuelve a seleccionar la tecla.");
+            return false;
+        }
+        const message = { event, context, payload };
+        if (event === "sendToPlugin") message.action = action;
+        ws.send(JSON.stringify(message));
+        return true;
+    }
+    function refresh() {
+        if (!send("sendToPlugin", { list: true })) return;
+        clearTimeout(deadline);
+        status.textContent = "Consultando biblioteca…";
+        deadline = setTimeout(() => report("Madi no respondió. Comprueba que esté abierto y vuelve a actualizar."), 4500);
+    }
+    document.getElementById("refresh").onclick = refresh;
+    function fillSounds() {
+        const shown = catalogSounds.filter(sound => !groupSelect.value || (groupSelect.value === "__none" ? !sound.groupId : sound.groupId === groupSelect.value));
         select.replaceChildren(new Option("Seleccionar…", ""));
-        for (const sound of sounds) select.add(new Option(sound.name, sound.id));
-        if (settings.soundId && !sounds.some(sound => sound.id === settings.soundId))
-            select.add(new Option("Sonido no disponible", settings.soundId));
+        for (const sound of shown) select.add(new Option(sound.name, sound.id));
+        if (settings.soundId && !shown.some(sound => sound.id === settings.soundId))
+            select.add(new Option("Sonido no disponible en este grupo", settings.soundId));
         select.value = settings.soundId || "";
-        status.textContent = connected ? sounds.length + " sonidos disponibles" : "Abre Madi Soundboard y pulsa Actualizar biblioteca.";
+    }
+    groupSelect.onchange = () => {
+        settings = { groupId: groupSelect.value, soundId: "" };
+        fillSounds();
+        send("setSettings", settings);
     };
-}
+    select.onchange = () => {
+        settings = { groupId: groupSelect.value, soundId: select.value };
+        send("setSettings", settings);
+    };
+    window.connectElgatoStreamDeckSocket = function (port, uuid, registerEvent, info, actionInfo) {
+        try {
+            const details = JSON.parse(actionInfo);
+            // Stream Deck assigns this inspector its own context, distinct from the action context.
+            context = uuid;
+            action = details.action;
+            settings = (details.payload && details.payload.settings) || {};
+            ws = new WebSocket("ws://127.0.0.1:" + port);
+            ws.onopen = () => {
+                ws.send(JSON.stringify({ event: registerEvent, uuid }));
+                refresh();
+            };
+            ws.onerror = () => report("No se pudo conectar con Stream Deck.");
+            ws.onclose = () => report("Conexión cerrada. Vuelve a seleccionar la tecla.");
+            ws.onmessage = ({ data }) => {
+                const message = JSON.parse(data);
+                if (message.event !== "sendToPropertyInspector" || !message.payload) return;
+                const { sounds, groups = [], connected } = message.payload;
+                if (!Array.isArray(sounds)) return;
+                catalogSounds = sounds;
+                groupSelect.replaceChildren(new Option("Todos los grupos", ""), new Option("Sin grupo", "__none"));
+                for (const group of groups) groupSelect.add(new Option(group.name, group.id));
+                if (settings.groupId && !Array.from(groupSelect.options).some(option => option.value === settings.groupId))
+                    groupSelect.add(new Option("Grupo no disponible", settings.groupId));
+                groupSelect.value = settings.groupId || "";
+                fillSounds();
+                report(connected ? sounds.length + " sonidos disponibles" : "Abre Madi Soundboard y pulsa Actualizar biblioteca.");
+            };
+        } catch (error) {
+            report("No se pudo iniciar el selector: " + error.message);
+        }
+    };
+    deadline = setTimeout(() => report("Esperando a Stream Deck. Vuelve a seleccionar la tecla."), 4500);
+})();
 </script></body></html>

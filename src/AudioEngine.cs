@@ -24,7 +24,7 @@ namespace MadiSoundboard
 
     internal sealed class AudioEngine : IDisposable
     {
-        private readonly AudioMix monitor = new AudioMix(0.1f) { VoiceLevel = 0f };
+        private readonly AudioMix monitor = new AudioMix() { VoiceLevel = 0f };
         private readonly AudioMix broadcast = new AudioMix();
         private readonly MMDeviceEnumerator devices = new MMDeviceEnumerator();
         private WaveOutEvent headphones;

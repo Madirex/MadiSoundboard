@@ -25,7 +25,13 @@ namespace MadiSoundboard
             using (var shape = Tile.Round(new Rectangle(0, 0, Width - 1, Height - 1), 10))
             using (var brush = new SolidBrush(fill))
                 g.FillPath(brush, shape);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Color.Gray,
+            if (Image != null)
+            {
+                g.DrawImage(Image, new Rectangle(8, (Height - 25) / 2, 25, 25));
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(36, 0, Width - 39, Height), Enabled ? ForeColor : Color.Gray,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            }
+            else TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Color.Gray,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (Focused && ShowFocusCues)
                 ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -5, -5));

@@ -30,9 +30,11 @@ Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban la
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.6.0 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.7.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
-3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla. Selecciona un clip en su configuración. La tecla se actualiza con el nombre y la miniatura del sonido.
+3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla. Selecciona primero el grupo y luego el sonido. La tecla se actualiza con el nombre y la miniatura del sonido.
+
+En Madi, **Personalizar** permite elegir la fuente y la posición del texto de las teclas. Por defecto se usa Impact arriba. Los cambios se reflejan en las teclas abiertas. Si arrastras una carpeta de WAV y MP3 a Madi, se crea un grupo con ese nombre y el plugin lo muestra en el selector. Una imagen llamada `folder.jpg`, `cover.jpg` o `icon.png` se usa como icono del grupo; las imágenes con el mismo nombre que un audio se usan como portada.
 4. Si quieres cortar toda la reproducción, asigna la acción **Detener sonidos**.
 
 El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. Para compilar el instalador del plugin desde el código fuente, ejecuta `npx --yes --package @elgato/cli streamdeck pack streamdeck/com.madirex.madisoundboard.sdPlugin --output dist --force`.
@@ -51,7 +53,7 @@ Al lanzar un clip se abre su panel derecho. También puedes abrirlo con **••
 
 **Detener otros sonidos** está activo inicialmente. Desmárcalo para combinar clips distintos. **Silenciar otros sonidos** los deja avanzar en silencio mientras suena el seleccionado. Estas dos opciones se excluyen entre sí. **Silenciar voz** suspende la voz durante el clip y respeta el silencio general del micro. **Bucle** repite el clip sin mantener pulsado el botón.
 
-Pulsa **Esc** en la ventana o **Detener** para cortar todos los clips. La salida de auriculares aplica una atenuación fija de 20 dB.
+Pulsa **Esc** en la ventana o **Detener** para cortar todos los clips. El mezclador limita los picos antes de enviarlos a los auriculares.
 
 En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación que recibe la mezcla vuelve a procesarla, desactiva allí la supresión de ruido y la ganancia automática.
 
@@ -59,7 +61,7 @@ En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación 
 
 Descomprime **MadiSoundboard-Portable-x64.zip** y abre **MadiSoundboard.exe**. Puedes usar los auriculares desde el primer momento. La mezcla de voz y sonidos estará disponible si Windows ya tiene activado el micrófono incluido en el instalador.
 
-Pulsa **Ver perfil** para abrir `%LOCALAPPDATA%\MadiSoundboard\Profiles\Default`. La carpeta contiene `profile.json` con los títulos, atajos y ajustes, y los archivos de cada sonido uno al lado del otro. Por ejemplo, `Aplausos.mp3` y `Aplausos.jpg`. Las miniaturas son JPEG de 300 × 300 píxeles. Al cambiar el título desde la app se actualizan ambos nombres. Los duplicados llevan un sufijo como `(2)`.
+Pulsa **Ver perfil** para abrir `%LOCALAPPDATA%\MadiSoundboard\Profiles\Default`. La carpeta contiene `profile.json` con los títulos, grupos, atajos y ajustes. Los sonidos sin grupo están en la raíz; cada grupo tiene su propia carpeta. Por ejemplo, `Memes/Aplausos.mp3` y `Memes/Aplausos.jpg`, junto a `Memes/__group_icon.jpg` si tiene icono. Las imágenes se guardan como JPEG de 300 × 300 píxeles. Al cambiar el título desde la app se actualizan ambos nombres. Los duplicados llevan un sufijo como `(2)`.
 
 Para hacer una copia de seguridad, cierra la aplicación y copia la carpeta **Default** completa a otra ubicación. Para restaurarla, guarda primero una copia del perfil actual y coloca la carpeta recuperada en esa misma ruta con la app cerrada. La primera actualización desde el formato anterior conserva los originales en `%LOCALAPPDATA%\MadiSoundboard\Backups\Legacy`.
 

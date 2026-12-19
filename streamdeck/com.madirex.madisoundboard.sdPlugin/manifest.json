@@ -3,7 +3,7 @@
   "Author": "Madirex",
   "Name": "Madi Soundboard",
   "Description": "Controla tu biblioteca local de sonidos.",
-  "Version": "1.0.0.0",
+  "Version": "1.1.0.0",
   "UUID": "com.madirex.madisoundboard",
   "SDKVersion": 2,
   "Category": "Madi Soundboard",
@@ -35,7 +35,8 @@
       "States": [
         {
           "Image": "images/play-key",
-          "TitleAlignment": "bottom"
+          "FontFamily": "Impact",
+          "TitleAlignment": "top"
         }
       ]
     },

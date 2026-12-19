@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Drawing.Imaging;
 using System.Drawing;
 using System.Windows.Forms;
@@ -13,6 +14,8 @@ namespace MadiSoundboard
         private readonly TextBox shortcut = new TextBox();
         private readonly LevelField volume = new LevelField();
         private readonly Label hint = new Label();
+        private readonly Choice groupChoice = new Choice();
+        public string GroupId { get { return groupChoice.SelectedIndex <= 0 ? null : ((SoundGroup)groupChoice.SelectedItem).Id; } }
         public int[] HotkeyKeys { get; private set; }
         private int[] recording = new int[0];
         public string ClipName { get { return name.Text.Trim(); } }
@@ -35,11 +38,11 @@ namespace MadiSoundboard
         }
         private readonly PictureBox preview = new PictureBox();
 
-        public ClipEditor(Clip clip)
+        public ClipEditor(Clip clip, IEnumerable<SoundGroup> groups)
         {
             DoubleBuffered = true;
             Item = clip;
-            Size = new Size(326, 530);
+            Size = new Size(326, 590);
             AutoScroll = true;
             Font = new Font("Segoe UI", 10);
             BackColor = Color.FromArgb(26, 26, 39);
@@ -132,8 +135,16 @@ namespace MadiSoundboard
             };
             voice.Click += (sender, args) => UpdateOptions(stop, silence, voice, loop);
             loop.Click += (sender, args) => UpdateOptions(stop, silence, voice, loop);
-            AddButton("Eliminar", 16, 435, 103, () => Remove()).ForeColor = Color.LightSalmon;
-            AddButton("Listo", 190, 435, 107, () => { if (TrySave()) Dismiss(); }, true);
+            AddLabel("Grupo", 16, 430, 280, 24);
+            groupChoice.ForeColor = ForeColor;
+            groupChoice.Items.Add("Sin grupo");
+            foreach (var group in groups) groupChoice.Items.Add(group);
+            groupChoice.SetBounds(16, 454, 281, 34);
+            groupChoice.SelectedIndex = Math.Max(0, groupChoice.Items.FindIndex(item => item is SoundGroup && ((SoundGroup)item).Id == clip.GroupId));
+            Controls.Add(groupChoice);
+            groupChoice.SelectedIndexChanged += (sender, args) => TrySave();
+            AddButton("Eliminar", 16, 505, 103, () => Remove()).ForeColor = Color.LightSalmon;
+            AddButton("Listo", 190, 505, 107, () => { if (TrySave()) Dismiss(); }, true);
         }
 
         private CheckBox Option(string text, int y, bool value)
