@@ -101,6 +101,7 @@ namespace MadiSoundboard
                 this.item = item;
                 this.close = close;
                 DoubleBuffered = true;
+                SetStyle(ControlStyles.SupportsTransparentBackColor, true);
                 Cursor = Cursors.Hand;
                 BackColor = Color.Transparent;
                 Font = new Font("Segoe UI", 10);
