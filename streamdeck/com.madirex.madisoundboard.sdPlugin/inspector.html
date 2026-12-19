@@ -63,6 +63,11 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
             context = uuid;
             action = details.action;
             settings = (details.payload && details.payload.settings) || {};
+            if (action === "com.madirex.madisoundboard.folder") {
+                document.querySelector('label[for="groups"]').textContent = "Carpeta de Madi Soundboard";
+                document.querySelector('label[for="sounds"]').style.display = "none";
+                select.style.display = "none";
+            }
             ws = new WebSocket("ws://127.0.0.1:" + port);
             ws.onopen = () => {
                 ws.send(JSON.stringify({ event: registerEvent, uuid }));
@@ -76,7 +81,8 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
                 const { sounds, groups = [], connected } = message.payload;
                 if (!Array.isArray(sounds)) return;
                 catalogSounds = sounds;
-                groupSelect.replaceChildren(new Option("Todos los grupos", ""), new Option("Sin grupo", "__none"));
+                groupSelect.replaceChildren(new Option(action === "com.madirex.madisoundboard.folder" ? "Carpeta raíz" : "Todos los grupos", ""));
+                if (action !== "com.madirex.madisoundboard.folder") groupSelect.add(new Option("Sin grupo", "__none"));
                 const byId = new Map(groups.map(group => [group.id, group]));
                 function groupPath(group) {
                     const names = [group.name];

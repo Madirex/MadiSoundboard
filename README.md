@@ -32,17 +32,17 @@ Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban la
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.9.0 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.10.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
-3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla. Selecciona primero el grupo y luego el sonido. La tecla se actualiza con el nombre y la miniatura del sonido.
+3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido. También puedes arrastrar **Carpeta de sonidos**, elegir una carpeta y pulsarla para navegar por sus sonidos y subcarpetas. La primera tecla permite volver y la última cambia de página si hay más elementos.
 
-En Madi, abre un sonido y pulsa **Fuente, posición y vista previa** para configurar su texto de Stream Deck. Por defecto se usa Impact arriba. Cada sonido guarda sus propios ajustes y el plugin actualiza las teclas abiertas. Si arrastras una carpeta de WAV y MP3 a Madi, se crea un grupo con ese nombre y el plugin lo muestra en el selector. Una imagen llamada `folder.jpg`, `cover.jpg` o `icon.png` se usa como icono del grupo; las imágenes con el mismo nombre que un audio se usan como portada.
+El texto de las teclas usa las opciones normales de Stream Deck; Madi solo envía la miniatura y el nombre del sonido. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.jpg`, `cover.jpg` o `icon.png` se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
 
-Las carpetas de Madi se pueden abrir y anidar. La primera tarjeta dentro de una carpeta permite volver. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Pulsa **Enviar a Stream Deck** desde la raíz o una carpeta: Madi prepara un perfil con carpetas, portadas y teclas ya asignadas y abre el archivo para importarlo en Stream Deck. Tu perfil actual de Stream Deck se conserva. Si después cambias la estructura o añades sonidos, vuelve a exportar el perfil.
+Las carpetas de Madi se pueden abrir y anidar. La primera tarjeta dentro de una carpeta permite volver. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
 
 Para cortar toda la reproducción, asigna la acción **Detener sonidos**.
 
-El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. Para compilar el instalador del plugin desde el código fuente, ejecuta `npx --yes --package @elgato/cli streamdeck pack streamdeck/com.madirex.madisoundboard.sdPlugin --output dist --force`.
+El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. La acción **Carpeta de sonidos** usa un perfil incluido con el plugin; Stream Deck puede pedirte que lo instales la primera vez. Para construir el paquete del plugin desde el código fuente, ejecuta `./streamdeck/build-plugin.ps1`.
 
 ## Reproducción
 

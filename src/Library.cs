@@ -29,15 +29,11 @@ namespace MadiSoundboard
         [DataMember] public bool MuteOthers;
         [DataMember] public bool MuteVoice;
         [DataMember] public bool Loop;
-        [DataMember] public string DeckFont = "Impact";
-        [DataMember] public string DeckPosition = "top";
 
         [OnDeserializing]
         private void SetDefaults(StreamingContext context)
         {
             StopOthers = true;
-            DeckFont = "Impact";
-            DeckPosition = "top";
         }
     }
 
@@ -57,8 +53,6 @@ namespace MadiSoundboard
     {
         [DataMember] public List<Clip> Clips = new List<Clip>();
         [DataMember] public List<SoundGroup> Groups = new List<SoundGroup>();
-        [DataMember] public string DeckFont = "Impact";
-        [DataMember] public string DeckPosition = "top";
         [DataMember] public string Headphones;
         [DataMember] public string VirtualOutput;
         [DataMember] public string Microphone;
@@ -78,8 +72,6 @@ namespace MadiSoundboard
             NoiseStrength = 2;
             GateThresholdDb = -57;
             Groups = new List<SoundGroup>();
-            DeckFont = "Impact";
-            DeckPosition = "top";
         }
     }
 
@@ -432,6 +424,42 @@ namespace MadiSoundboard
             }
             File.Delete(path);
             File.Delete(Path.ChangeExtension(path, ".jpg"));
+        }
+
+        public string ArchiveGroup(SoundGroup group)
+        {
+            if (group == null || !Settings.Groups.Contains(group))
+                throw new InvalidDataException("La carpeta ya no existe.");
+            var ids = new HashSet<string> { group.Id };
+            bool added;
+            do
+            {
+                added = false;
+                foreach (var child in Settings.Groups.Where(item => item.ParentId != null && ids.Contains(item.ParentId)))
+                    added |= ids.Add(child.Id);
+            } while (added);
+            string source = GroupFolder(group);
+            string root = Directory.GetParent(Directory.GetParent(ProfileFolder).FullName).FullName;
+            string backups = Path.Combine(root, "Backups");
+            Directory.CreateDirectory(backups);
+            string archive = Path.Combine(backups, "DeletedFolder-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
+            var clips = Settings.Clips.ToList();
+            var groups = Settings.Groups.ToList();
+            Directory.Move(source, archive);
+            try
+            {
+                Settings.Clips.RemoveAll(item => ids.Contains(item.GroupId));
+                Settings.Groups.RemoveAll(item => ids.Contains(item.Id));
+                Save();
+            }
+            catch
+            {
+                Settings.Clips.Clear(); Settings.Clips.AddRange(clips);
+                Settings.Groups.Clear(); Settings.Groups.AddRange(groups);
+                Directory.Move(archive, source);
+                throw;
+            }
+            return archive;
         }
 
         public void Save()

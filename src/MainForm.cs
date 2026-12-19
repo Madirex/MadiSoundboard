@@ -83,7 +83,7 @@ namespace MadiSoundboard
 
             var title = AddLabel("Madi Soundboard", 24, 21, 390, 40, TextColor);
             title.Font = new Font("Segoe UI", 23, FontStyle.Bold);
-            route.SetBounds(485, 29, 490, 28);
+            route.SetBounds(485, 29, 360, 28);
             route.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             route.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(route);
@@ -466,7 +466,7 @@ namespace MadiSoundboard
             grid.Height = Math.Max(viewport.Height, grid.Controls.Count * 206 + 32);
             grid.PerformLayout();
             int bottom = grid.Controls.Count == 0 ? 0 : grid.Controls.Cast<Control>().Max(item => item.Bottom + item.Margin.Bottom);
-            grid.Height = Math.Max(viewport.ClientSize.Height, bottom + 24);
+            grid.Height = Math.Max(viewport.ClientSize.Height, bottom + Math.Max(80, viewport.ClientSize.Height / 3));
             scroll.Maximum = Math.Max(0, grid.Height - viewport.ClientSize.Height);
             scroll.Visible = scroll.Maximum > 0;
             SetScroll(scrollOffset);
@@ -482,6 +482,7 @@ namespace MadiSoundboard
         private void ScrollWheel(object sender, MouseEventArgs args)
         {
             if (scroll.Maximum == 0) return;
+            if (editor != null && editor.Visible && editor.Bounds.Contains(PointToClient(Cursor.Position))) return;
             SetScroll(scrollOffset - Math.Sign(args.Delta) * 112);
         }
 
@@ -508,54 +509,12 @@ namespace MadiSoundboard
             Controls.Remove(folder);
             folder.Margin = new Padding(3);
             groupsBar.Controls.Add(folder);
-            var export = AddButton("Enviar a Stream Deck", 0, 0, 180, ExportDeckProfile);
-            Controls.Remove(export);
-            export.Margin = new Padding(3);
-            groupsBar.Controls.Add(export);
             groupsBar.ResumeLayout();
-        }
-
-        private void ExportDeckProfile()
-        {
-            try
-            {
-                var devices = DeckProfileExporter.InstalledDevices();
-                if (devices.Count == 0) throw new InvalidOperationException("Abre Stream Deck al menos una vez para detectar tu dispositivo.");
-                DeckDevice selected = devices[0];
-                if (devices.Count > 1)
-                {
-                    using (var dialog = new Form { Text = "Dispositivo Stream Deck", ClientSize = new Size(420, 125),
-                        FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-                        StartPosition = FormStartPosition.CenterParent, BackColor = Panel, ForeColor = TextColor, Font = Font })
-                    {
-                        var choice = new Choice { ForeColor = TextColor, Bounds = new Rectangle(20, 20, 380, 34) };
-                        choice.Items.AddRange(devices.Cast<object>().ToArray());
-                        choice.SelectedIndex = Math.Max(0, devices.FindIndex(item => item.Model == "GRETSCH"));
-                        dialog.Controls.Add(choice);
-                        var accept = new Pill { Text = "Continuar", BackColor = Accent, ForeColor = TextColor,
-                            Bounds = new Rectangle(280, 70, 120, 34), DialogResult = DialogResult.OK };
-                        dialog.Controls.Add(accept);
-                        dialog.AcceptButton = accept;
-                        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                        selected = (DeckDevice)choice.SelectedItem;
-                    }
-                }
-                using (var save = new SaveFileDialog { Filter = "Perfil de Stream Deck|*.streamDeckProfile",
-                    FileName = "MadiSoundboard.streamDeckProfile" })
-                {
-                    if (save.ShowDialog(this) != DialogResult.OK) return;
-                    DeckProfileExporter.Export(library, selectedGroupId, selected, save.FileName);
-                    SetNotice("Perfil creado con sus carpetas y teclas. Ábrelo para importarlo en Stream Deck.");
-                    try { System.Diagnostics.Process.Start(save.FileName); }
-                    catch (Exception) { }
-                }
-            }
-            catch (Exception error) { SetNotice("No se pudo crear el perfil: " + error.Message, true); }
         }
 
         private void EditGroup(SoundGroup group)
         {
-            using (var dialog = new Form { Text = group == null ? "Nuevo grupo" : "Editar grupo", ClientSize = new Size(360, 185),
+            using (var dialog = new Form { Text = group == null ? "Nueva carpeta" : "Editar carpeta", ClientSize = new Size(360, 185),
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                 StartPosition = FormStartPosition.CenterParent, BackColor = Panel, ForeColor = TextColor, Font = Font })
             {
@@ -570,6 +529,37 @@ namespace MadiSoundboard
                         if (picker.ShowDialog(dialog) == DialogResult.OK) { iconPath = picker.FileName; icon.Text = "Icono elegido ✓"; }
                 };
                 dialog.Controls.Add(icon);
+                if (group != null)
+                {
+                    var remove = new Pill { Text = "Eliminar", BackColor = Color.FromArgb(65, 42, 51), ForeColor = Color.LightSalmon,
+                        Bounds = new Rectangle(20, 136, 110, 34) };
+                    remove.Click += (sender, args) =>
+                    {
+                        if (MessageBox.Show(dialog, "¿Eliminar esta carpeta y sus subcarpetas? Sus sonidos se guardarán en una copia de seguridad.",
+                            "Eliminar carpeta", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                        try
+                        {
+                            var ids = new HashSet<string> { group.Id };
+                            bool added;
+                            do
+                            {
+                                added = false;
+                                foreach (var child in Settings.Groups.Where(item => item.ParentId != null && ids.Contains(item.ParentId)))
+                                    added |= ids.Add(child.Id);
+                            } while (added);
+                            var removedClips = Settings.Clips.Where(item => ids.Contains(item.GroupId)).ToArray();
+                            foreach (var clip in removedClips)
+                                if (audio != null) audio.Stop(clip);
+                            string archive = library.ArchiveGroup(group);
+                            foreach (var clip in removedClips) Unregister(clip);
+                            selectedGroupId = group.ParentId;
+                            dialog.DialogResult = DialogResult.OK;
+                            SetNotice("Carpeta eliminada. Copia de seguridad: " + archive);
+                        }
+                        catch (Exception error) { MessageBox.Show(dialog, error.Message, "Carpeta", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                    };
+                    dialog.Controls.Add(remove);
+                }
                 var save = new Pill { Text = "Guardar", BackColor = Accent, ForeColor = TextColor, Bounds = new Rectangle(218, 136, 122, 34) };
                 save.Click += (sender, args) =>
                 {
@@ -759,8 +749,6 @@ namespace MadiSoundboard
             [DataMember] public string name;
             [DataMember] public string cover;
             [DataMember] public string groupId;
-            [DataMember] public string font;
-            [DataMember] public string position;
         }
 
         [DataContract]
@@ -769,6 +757,7 @@ namespace MadiSoundboard
             [DataMember] public string id;
             [DataMember] public string name;
             [DataMember] public string parentId;
+            [DataMember] public string icon;
         }
 
         [DataContract]
@@ -776,8 +765,6 @@ namespace MadiSoundboard
         {
             [DataMember] public DeckSound[] sounds;
             [DataMember] public DeckGroup[] groups;
-            [DataMember] public string font;
-            [DataMember] public string position;
         }
 
         private static string Json<T>(T value)
@@ -796,13 +783,12 @@ namespace MadiSoundboard
                 var sounds = Settings.Clips.Select(clip => new DeckSound {
                     id = clip.Id, name = clip.Name,
                     cover = clip.Cover == null ? null : Path.ChangeExtension(library.PathFor(clip), ".jpg"),
-                    groupId = clip.GroupId,
-                    font = clip.DeckFont ?? "Impact", position = clip.DeckPosition ?? "top"
+                    groupId = clip.GroupId
                 }).ToArray();
                 if (request == "list") return Json(sounds);
                 return Json(new DeckCatalog { sounds = sounds,
-                    groups = Settings.Groups.Select(group => new DeckGroup { id = group.Id, name = group.Name, parentId = group.ParentId }).ToArray(),
-                    font = Settings.DeckFont ?? "Impact", position = Settings.DeckPosition ?? "top" });
+                    groups = Settings.Groups.Select(group => new DeckGroup { id = group.Id, name = group.Name, parentId = group.ParentId,
+                        icon = group.Icon == null ? null : Convert.ToBase64String(group.Icon) }).ToArray() });
             }
             if (request == "stop")
             {
@@ -1056,7 +1042,6 @@ namespace MadiSoundboard
             string name = clip.Name;
             string groupId = clip.GroupId;
             int volume = clip.Volume;
-            string deckFont = clip.DeckFont, deckPosition = clip.DeckPosition;
             bool wasUnavailable = unavailable.Contains(clip);
             bool changesKey = !key.SequenceEqual(editor.HotkeyKeys) || wasUnavailable;
             if (changesKey)
@@ -1073,8 +1058,6 @@ namespace MadiSoundboard
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
                 clip.GroupId = editor.GroupId;
-                clip.DeckFont = editor.DeckFont;
-                clip.DeckPosition = editor.DeckPosition;
                 library.SaveClip(clip, name, cover, groupId);
                 unavailable.Remove(clip);
                 return null;
@@ -1094,8 +1077,6 @@ namespace MadiSoundboard
                 clip.Name = name;
                 clip.GroupId = groupId;
                 clip.Volume = volume;
-                clip.DeckFont = deckFont;
-                clip.DeckPosition = deckPosition;
                 return error.Message;
             }
         }

@@ -3,7 +3,7 @@
   "Author": "Madirex",
   "Name": "Madi Soundboard",
   "Description": "Controla tu biblioteca local de sonidos.",
-  "Version": "1.3.0.0",
+  "Version": "1.4.0.0",
   "UUID": "com.madirex.madisoundboard",
   "SDKVersion": 2,
   "Category": "Madi Soundboard",
@@ -22,6 +22,10 @@
   "Software": {
     "MinimumVersion": "7.1"
   },
+  "Profiles": [
+    { "Name": "Madi Sounds Galleon", "DeviceType": 12, "Readonly": true, "AutoInstall": false, "DontAutoSwitchWhenInstalled": true },
+    { "Name": "Madi Sounds Standard", "DeviceType": 0, "Readonly": true, "AutoInstall": false, "DontAutoSwitchWhenInstalled": true }
+  ],
   "Actions": [
     {
       "UUID": "com.madirex.madisoundboard.play",
@@ -35,10 +39,26 @@
       "States": [
         {
           "Image": "images/play-key",
-          "FontFamily": "Impact",
-          "TitleAlignment": "top"
+          "TitleAlignment": "bottom"
         }
       ]
+    },
+    {
+      "UUID": "com.madirex.madisoundboard.folder",
+      "Name": "Carpeta de sonidos",
+      "Icon": "images/folder",
+      "Tooltip": "Abre una carpeta de sonidos de Madi Soundboard",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "inspector.html",
+      "States": [{ "Image": "images/folder-key" }]
+    },
+    {
+      "UUID": "com.madirex.madisoundboard.folder-slot",
+      "Name": "Tecla de carpeta",
+      "Icon": "images/play",
+      "Controllers": ["Keypad"],
+      "VisibleInActionsList": false,
+      "States": [{ "Image": "images/play-key" }]
     },
     {
       "UUID": "com.madirex.madisoundboard.stop",
