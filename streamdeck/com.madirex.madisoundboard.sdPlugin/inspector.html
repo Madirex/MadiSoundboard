@@ -77,7 +77,19 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
                 if (!Array.isArray(sounds)) return;
                 catalogSounds = sounds;
                 groupSelect.replaceChildren(new Option("Todos los grupos", ""), new Option("Sin grupo", "__none"));
-                for (const group of groups) groupSelect.add(new Option(group.name, group.id));
+                const byId = new Map(groups.map(group => [group.id, group]));
+                function groupPath(group) {
+                    const names = [group.name];
+                    const seen = new Set([group.id]);
+                    let parent = byId.get(group.parentId);
+                    while (parent && !seen.has(parent.id)) {
+                        names.unshift(parent.name);
+                        seen.add(parent.id);
+                        parent = byId.get(parent.parentId);
+                    }
+                    return names.join(" / ");
+                }
+                for (const group of groups) groupSelect.add(new Option(groupPath(group), group.id));
                 if (settings.groupId && !Array.from(groupSelect.options).some(option => option.value === settings.groupId))
                     groupSelect.add(new Option("Grupo no disponible", settings.groupId));
                 groupSelect.value = settings.groupId || "";

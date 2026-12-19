@@ -29,11 +29,15 @@ namespace MadiSoundboard
         [DataMember] public bool MuteOthers;
         [DataMember] public bool MuteVoice;
         [DataMember] public bool Loop;
+        [DataMember] public string DeckFont = "Impact";
+        [DataMember] public string DeckPosition = "top";
 
         [OnDeserializing]
         private void SetDefaults(StreamingContext context)
         {
             StopOthers = true;
+            DeckFont = "Impact";
+            DeckPosition = "top";
         }
     }
 
@@ -43,6 +47,7 @@ namespace MadiSoundboard
         [DataMember] public string Id;
         [DataMember] public string Name;
         [DataMember] public string FolderName;
+        [DataMember(EmitDefaultValue = false)] public string ParentId;
         public byte[] Icon;
         public override string ToString() { return Name; }
     }
@@ -62,6 +67,8 @@ namespace MadiSoundboard
         [DataMember] public bool Muted;
         [DataMember] public bool ListenToMic;
         [DataMember] public int NoiseStrength = 2;
+        [DataMember] public bool GateEnabled;
+        [DataMember] public int GateThresholdDb = -57;
 
         [OnDeserializing]
         private void SetDefaults(StreamingContext context)
@@ -69,6 +76,7 @@ namespace MadiSoundboard
             VoiceVolume = 100;
             SoundsVolume = 75;
             NoiseStrength = 2;
+            GateThresholdDb = -57;
             Groups = new List<SoundGroup>();
             DeckFont = "Impact";
             DeckPosition = "top";
@@ -193,18 +201,35 @@ namespace MadiSoundboard
 
         private string GroupFolder(SoundGroup group)
         {
-            if (string.IsNullOrEmpty(group.FolderName) || group.FolderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-                || group.FolderName == "." || group.FolderName == "..")
-                throw new InvalidDataException("La carpeta del grupo no es válida.");
-            return Path.Combine(ProfileFolder, group.FolderName);
+            string path = ProfileFolder;
+            var visited = new HashSet<string>();
+            var parts = new Stack<string>();
+            while (group != null)
+            {
+                if (string.IsNullOrEmpty(group.FolderName) || group.FolderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                    || group.FolderName == "." || group.FolderName == "..")
+                    throw new InvalidDataException("La carpeta del grupo no es válida.");
+                if (!visited.Add(group.Id)) throw new InvalidDataException("Los grupos forman un ciclo.");
+                parts.Push(group.FolderName);
+                if (string.IsNullOrEmpty(group.ParentId)) group = null;
+                else
+                {
+                    group = Settings.Groups.FirstOrDefault(item => item.Id == group.ParentId);
+                    if (group == null) throw new InvalidDataException("Falta una carpeta principal.");
+                }
+            }
+            while (parts.Count > 0) path = Path.Combine(path, parts.Pop());
+            return path;
         }
 
-        public SoundGroup CreateGroup(string name)
+        public SoundGroup CreateGroup(string name, string parentId = null)
         {
             name = (name ?? "").Trim();
             if (name.Length == 0) throw new InvalidDataException("Escribe un nombre para el grupo.");
-            string folder = AvailableFolderName(name);
-            var group = new SoundGroup { Id = Guid.NewGuid().ToString("N"), Name = name, FolderName = folder };
+            if (parentId != null && !Settings.Groups.Any(item => item.Id == parentId))
+                throw new InvalidDataException("La carpeta principal no existe.");
+            string folder = AvailableFolderName(name, parentId);
+            var group = new SoundGroup { Id = Guid.NewGuid().ToString("N"), Name = name, FolderName = folder, ParentId = parentId };
             Directory.CreateDirectory(GroupFolder(group));
             Settings.Groups.Add(group);
             try { Save(); }
@@ -212,7 +237,7 @@ namespace MadiSoundboard
             return group;
         }
 
-        private string AvailableFolderName(string name)
+        private string AvailableFolderName(string name, string parentId)
         {
             string stem = new string(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Trim().TrimEnd('.', ' ');
             if (stem.Length == 0) stem = "Group";
@@ -222,7 +247,7 @@ namespace MadiSoundboard
             for (int i = 1; ; i++)
             {
                 string candidate = i == 1 ? stem : stem + " (" + i + ")";
-                if (!Directory.Exists(Path.Combine(ProfileFolder, candidate)) && !File.Exists(Path.Combine(ProfileFolder, candidate)))
+                if (!Directory.Exists(Path.Combine(FolderFor(parentId), candidate)) && !File.Exists(Path.Combine(FolderFor(parentId), candidate)))
                     return candidate;
             }
         }

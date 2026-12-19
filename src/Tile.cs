@@ -220,4 +220,92 @@ namespace MadiSoundboard
             base.Dispose(disposing);
         }
     }
+
+    internal sealed class FolderTile : Control
+    {
+        private readonly Bitmap icon;
+        private readonly SoundGroup group;
+        private readonly bool back;
+        private readonly Action open;
+        private readonly Action edit;
+        private bool hover;
+        private readonly Font caption = new Font("Segoe UI", 10, FontStyle.Bold);
+        private readonly Font detail = new Font("Segoe UI", 9);
+
+        public FolderTile(SoundGroup group, bool back, Action open, Action edit)
+        {
+            this.group = group;
+            this.back = back;
+            this.open = open;
+            this.edit = edit;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.StandardDoubleClick, false);
+            Size = new Size(148, 192);
+            Margin = new Padding(0, 0, 9, 14);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = back ? "Volver a la carpeta anterior" : "Abrir carpeta " + group.Name;
+            if (group != null && group.Icon != null)
+                using (var stream = new MemoryStream(group.Icon))
+                using (var source = Image.FromStream(stream)) icon = new Bitmap(source);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var bounds = new Rectangle(8, 3, 132, 132);
+            using (var shape = Tile.Round(bounds, 19))
+            {
+                var fill = back ? Color.FromArgb(42, 44, 64) : Color.FromArgb(67, 55, 139);
+                using (var brush = new SolidBrush(fill)) g.FillPath(brush, shape);
+                var state = g.Save();
+                g.SetClip(shape);
+                if (icon != null) g.DrawImage(icon, bounds);
+                else if (back)
+                {
+                    using (var pen = new Pen(Color.White, 7) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        g.DrawLines(pen, new[] { new Point(87, 67), new Point(54, 67), new Point(69, 52) });
+                    using (var pen = new Pen(Color.White, 7) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                        g.DrawLine(pen, 54, 67, 69, 82);
+                }
+                else
+                {
+                    using (var brush = new SolidBrush(Color.FromArgb(235, 208, 170, 255)))
+                    {
+                        g.FillRectangle(brush, 39, 50, 37, 13);
+                        g.FillRectangle(brush, 39, 58, 72, 47);
+                    }
+                }
+                if (hover || Focused)
+                    using (var shade = new SolidBrush(Color.FromArgb(35, Color.White))) g.FillRectangle(shade, bounds);
+                g.Restore(state);
+                using (var pen = new Pen(hover ? Color.FromArgb(178, 160, 255) : Color.FromArgb(88, 82, 125), 2)) g.DrawPath(pen, shape);
+            }
+            TextRenderer.DrawText(g, back ? "Volver" : group.Name, caption, new Rectangle(4, 141, 140, 23), Color.White,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, back ? "Carpeta anterior" : "Abrir carpeta", detail, new Rectangle(4, 164, 140, 23), Color.FromArgb(175, 172, 208),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) open();
+            else if (e.Button == MouseButtons.Right && edit != null) edit();
+            base.OnMouseClick(e);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { open(); e.Handled = true; }
+            else base.OnKeyDown(e);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { if (icon != null) icon.Dispose(); caption.Dispose(); detail.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
 }

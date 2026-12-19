@@ -31,6 +31,9 @@ namespace MadiSoundboard
         private WaveOutEvent virtualOutput;
         private WasapiCapture capture;
         private NoiseReduction noiseReduction;
+        private NoiseGate noiseGate;
+        private bool gateEnabled;
+        private int gateThresholdDb = -57;
         private MMDevice microphoneDevice;
         private string micId;
         private int noiseStrength;
@@ -74,7 +77,8 @@ namespace MadiSoundboard
             if (voice.WaveFormat.SampleRate != AudioMix.SampleRate)
                 voice = new WdlResamplingSampleProvider(voice, AudioMix.SampleRate);
             noiseReduction = new NoiseReduction(voice, noiseStrength);
-            var processed = new MonoToStereoSampleProvider(noiseReduction);
+            noiseGate = new NoiseGate(noiseReduction, gateEnabled, gateThresholdDb);
+            var processed = new MonoToStereoSampleProvider(noiseGate);
             if (HasVirtualMic)
             {
                 var copy = new BufferedWaveProvider(processed.WaveFormat)
@@ -117,13 +121,14 @@ namespace MadiSoundboard
             if (microphoneDevice != null) microphoneDevice.Dispose();
             capture = null;
             noiseReduction = null;
+            noiseGate = null;
             microphoneDevice = null;
         }
 
         public void SetLevels(int sounds, int voice, bool muted)
         {
             monitor.SoundsLevel = broadcast.SoundsLevel = Math.Min(100, sounds) / 100f;
-            broadcast.VoiceLevel = muted ? 0f : Math.Min(voice, 100) / 100f;
+            broadcast.VoiceLevel = muted ? 0f : Math.Max(0, Math.Min(voice, 250)) / 100f;
             monitor.VoiceLevel = listening ? broadcast.VoiceLevel : 0f;
         }
 
@@ -132,6 +137,13 @@ namespace MadiSoundboard
             noiseStrength = strength;
             if (noiseReduction != null)
                 noiseReduction.Strength = strength;
+        }
+
+        public void SetNoiseGate(bool enabled, int thresholdDb)
+        {
+            gateEnabled = enabled;
+            gateThresholdDb = Math.Max(-60, Math.Min(0, thresholdDb));
+            if (noiseGate != null) noiseGate.Configure(gateEnabled, gateThresholdDb);
         }
 
         private readonly List<Playback> pending = new List<Playback>();

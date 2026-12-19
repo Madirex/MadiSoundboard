@@ -15,11 +15,19 @@ namespace MadiSoundboard
         private readonly LevelField volume = new LevelField();
         private readonly Label hint = new Label();
         private readonly Choice groupChoice = new Choice();
-        public string GroupId { get { return groupChoice.SelectedIndex <= 0 ? null : ((SoundGroup)groupChoice.SelectedItem).Id; } }
+        private sealed class GroupOption
+        {
+            public SoundGroup Group;
+            public string Label;
+            public override string ToString() { return Label; }
+        }
+        public string GroupId { get { return groupChoice.SelectedIndex <= 0 ? null : ((GroupOption)groupChoice.SelectedItem).Group.Id; } }
         public int[] HotkeyKeys { get; private set; }
         private int[] recording = new int[0];
         public string ClipName { get { return name.Text.Trim(); } }
         public int Volume { get { return (int)volume.Value; } }
+        public string DeckFont { get; private set; }
+        public string DeckPosition { get; private set; }
         public Func<string> Save;
 
         public byte[] Cover { get; private set; }
@@ -42,6 +50,8 @@ namespace MadiSoundboard
         {
             DoubleBuffered = true;
             Item = clip;
+            DeckFont = clip.DeckFont ?? "Impact";
+            DeckPosition = clip.DeckPosition ?? "top";
             Size = new Size(326, 590);
             AutoScroll = true;
             Font = new Font("Segoe UI", 10);
@@ -138,13 +148,85 @@ namespace MadiSoundboard
             AddLabel("Grupo", 16, 430, 280, 24);
             groupChoice.ForeColor = ForeColor;
             groupChoice.Items.Add("Sin grupo");
-            foreach (var group in groups) groupChoice.Items.Add(group);
+            var groupList = groups.ToList();
+            Action<string, int> append = null;
+            append = (parent, depth) =>
+            {
+                foreach (var group in groupList.Where(item => item.ParentId == parent))
+                {
+                    groupChoice.Items.Add(new GroupOption { Group = group, Label = new string(' ', depth * 3) + group.Name });
+                    if (depth < 12) append(group.Id, depth + 1);
+                }
+            };
+            append(null, 0);
             groupChoice.SetBounds(16, 454, 281, 34);
-            groupChoice.SelectedIndex = Math.Max(0, groupChoice.Items.FindIndex(item => item is SoundGroup && ((SoundGroup)item).Id == clip.GroupId));
+            groupChoice.SelectedIndex = Math.Max(0, groupChoice.Items.FindIndex(item => item is GroupOption && ((GroupOption)item).Group.Id == clip.GroupId));
             Controls.Add(groupChoice);
             groupChoice.SelectedIndexChanged += (sender, args) => TrySave();
-            AddButton("Eliminar", 16, 505, 103, () => Remove()).ForeColor = Color.LightSalmon;
-            AddButton("Listo", 190, 505, 107, () => { if (TrySave()) Dismiss(); }, true);
+            AddLabel("Stream Deck", 16, 499, 280, 24);
+            AddButton("Fuente, posición y vista previa", 16, 525, 281, CustomizeDeck);
+            AddButton("Eliminar", 16, 572, 103, () => Remove()).ForeColor = Color.LightSalmon;
+            AddButton("Listo", 190, 572, 107, () => { if (TrySave()) Dismiss(); }, true);
+        }
+
+        private void CustomizeDeck()
+        {
+            using (var dialog = new Form { Text = "Stream Deck · " + ClipName, ClientSize = new Size(440, 270),
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterParent, BackColor = BackColor, ForeColor = ForeColor, Font = Font })
+            {
+                dialog.Controls.Add(new Label { Text = "Fuente del título", Bounds = new Rectangle(20, 20, 240, 24) });
+                var fonts = new Choice { ForeColor = ForeColor, Bounds = new Rectangle(20, 48, 240, 34) };
+                fonts.Items.AddRange(new System.Drawing.Text.InstalledFontCollection().Families
+                    .Select(item => item.Name).OrderBy(item => item).Cast<object>().ToArray());
+                fonts.SelectedItem = DeckFont;
+                if (fonts.SelectedIndex < 0) fonts.SelectedItem = "Impact";
+                dialog.Controls.Add(fonts);
+                dialog.Controls.Add(new Label { Text = "Posición del título", Bounds = new Rectangle(20, 100, 240, 24) });
+                var positions = new Choice { ForeColor = ForeColor, Bounds = new Rectangle(20, 128, 240, 34) };
+                positions.Items.AddRange(new[] { "Arriba", "Centro", "Abajo" });
+                positions.SelectedIndex = DeckPosition == "middle" ? 1 : DeckPosition == "bottom" ? 2 : 0;
+                dialog.Controls.Add(positions);
+                dialog.Controls.Add(new Label { Text = "Vista previa", Bounds = new Rectangle(280, 20, 140, 24) });
+                var key = new PictureBox { Bounds = new Rectangle(280, 48, 140, 140), BackColor = Color.Black };
+                key.Paint += (sender, args) =>
+                {
+                    var g = args.Graphics;
+                    g.Clear(Color.Black);
+                    if (Cover != null)
+                        try
+                        {
+                            using (var stream = new MemoryStream(Cover))
+                            using (var image = Image.FromStream(stream))
+                                g.DrawImage(image, key.ClientRectangle);
+                        }
+                        catch (ArgumentException) { }
+                    string selectedFont = fonts.SelectedItem as string ?? "Impact";
+                    using (var titleFont = new Font(selectedFont, 16, FontStyle.Bold, GraphicsUnit.Pixel))
+                    {
+                        int y = positions.SelectedIndex == 1 ? 51 : positions.SelectedIndex == 2 ? 99 : 5;
+                        var titleRect = new Rectangle(4, y, 132, 38);
+                        TextRenderer.DrawText(g, ClipName, titleFont, new Rectangle(titleRect.X + 1, titleRect.Y + 1, titleRect.Width, titleRect.Height),
+                            Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                        TextRenderer.DrawText(g, ClipName, titleFont, titleRect, Color.White,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                    }
+                };
+                dialog.Controls.Add(key);
+                fonts.SelectedIndexChanged += (sender, args) => key.Invalidate();
+                positions.SelectedIndexChanged += (sender, args) => key.Invalidate();
+                var save = new Pill { Text = "Guardar", Bounds = new Rectangle(310, 215, 110, 34),
+                    BackColor = Color.FromArgb(85, 67, 196), ForeColor = ForeColor };
+                save.Click += (sender, args) =>
+                {
+                    DeckFont = fonts.SelectedItem as string ?? "Impact";
+                    DeckPosition = positions.SelectedIndex == 1 ? "middle" : positions.SelectedIndex == 2 ? "bottom" : "top";
+                    if (TrySave()) dialog.DialogResult = DialogResult.OK;
+                };
+                dialog.Controls.Add(save);
+                dialog.AcceptButton = save;
+                dialog.ShowDialog(this);
+            }
         }
 
         private CheckBox Option(string text, int y, bool value)

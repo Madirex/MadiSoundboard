@@ -41,7 +41,7 @@ Copy-Item -LiteralPath (Join-Path $cache 'ucrt64\share\licenses\rnnoise\LICENSE'
 
 $icon = Join-Path $PSScriptRoot 'assets\MadiSoundboard.ico'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' | ForEach-Object FullName)
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icon" "/out:$exe" "/reference:$dll" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll /reference:System.IO.Compression.FileSystem.dll $sources
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icon" "/out:$exe" "/reference:$dll" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Web.Extensions.dll $sources
 if ($LASTEXITCODE -ne 0) {
     throw 'Falló la compilación.'
 }

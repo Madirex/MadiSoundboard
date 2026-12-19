@@ -139,6 +139,7 @@ namespace MadiSoundboard
     {
         private readonly TextBox number = new TextBox();
         private int value;
+        public int Maximum { get; set; }
         public event EventHandler ValueChanged;
         public int Value
         {
@@ -146,7 +147,7 @@ namespace MadiSoundboard
             set
             {
                 int previous = this.value;
-                this.value = Math.Max(0, Math.Min(100, value));
+                this.value = Math.Max(0, Math.Min(Maximum, value));
                 number.Text = this.value.ToString();
                 if (previous != this.value && ValueChanged != null) ValueChanged(this, EventArgs.Empty);
             }
@@ -154,6 +155,7 @@ namespace MadiSoundboard
 
         public LevelField()
         {
+            Maximum = 100;
             Size = new Size(98, 34);
             number.BorderStyle = BorderStyle.None;
             number.TextAlign = HorizontalAlignment.Center;
@@ -194,6 +196,53 @@ namespace MadiSoundboard
         }
     }
 
+    internal sealed class GateSlider : Control
+    {
+        private int value = -57;
+        public event EventHandler ValueChanged;
+        public int Value
+        {
+            get { return value; }
+            set
+            {
+                int next = Math.Max(-60, Math.Min(0, value));
+                if (this.value == next) return;
+                this.value = next;
+                Invalidate();
+                if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public GateSlider()
+        {
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int left = 10, right = Width - 10, y = Height / 2;
+            int x = left + (int)Math.Round((right - left) * (value + 60) / 60d);
+            using (var rail = new Pen(Color.FromArgb(74, 73, 97), 5))
+            using (var fill = new Pen(Enabled ? Color.FromArgb(151, 134, 255) : Color.FromArgb(91, 87, 115), 5))
+            using (var knob = new SolidBrush(Enabled ? Color.White : Color.FromArgb(151, 151, 166)))
+            {
+                rail.StartCap = rail.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                fill.StartCap = fill.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                e.Graphics.DrawLine(rail, left, y, right, y);
+                e.Graphics.DrawLine(fill, left, y, x, y);
+                e.Graphics.FillEllipse(knob, x - 8, y - 8, 16, 16);
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (Enabled) { Capture = true; MoveTo(e.X); } }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (Enabled && Capture) MoveTo(e.X); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Capture = false; }
+        private void MoveTo(int x) { Value = -60 + (int)Math.Round(60d * Math.Max(0, Math.Min(Width - 20, x - 10)) / Math.Max(1, Width - 20)); }
+    }
+
     internal sealed class Switch : CheckBox
     {
         public Switch()
@@ -215,6 +264,65 @@ namespace MadiSoundboard
             g.FillEllipse(Enabled ? Brushes.White : Brushes.Gray, Checked ? 19 : 4, y + 3, 12, 12);
             TextRenderer.DrawText(g, Text, Font, new Rectangle(44, 0, Width - 44, Height),
                 !Enabled ? Color.Gray : Focused ? Field.Accent : ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    internal sealed class DarkScrollBar : Control
+    {
+        private int maximum;
+        private int value;
+        private bool dragging;
+        public Action<int> Scrolled;
+        public int Maximum { get { return maximum; } set { maximum = Math.Max(0, value); Invalidate(); } }
+        public int Value { get { return value; } set { this.value = Math.Max(0, Math.Min(maximum, value)); Invalidate(); } }
+
+        public DarkScrollBar()
+        {
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+        }
+
+        private Rectangle Thumb
+        {
+            get
+            {
+                int height = Math.Max(34, Height * Height / Math.Max(Height, Height + maximum));
+                int top = maximum == 0 ? 0 : (Height - height) * value / maximum;
+                return new Rectangle(2, top, Math.Max(4, Width - 4), height);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent.BackColor);
+            using (var track = new SolidBrush(Color.FromArgb(34, 35, 51)))
+                e.Graphics.FillRectangle(track, new Rectangle(1, 0, Width - 2, Height));
+            using (var thumb = new SolidBrush(Color.FromArgb(127, 110, 228)))
+                e.Graphics.FillRectangle(thumb, Thumb);
+        }
+
+        private void Seek(int y)
+        {
+            var thumb = Thumb;
+            int range = Height - thumb.Height;
+            if (range > 0 && Scrolled != null)
+                Scrolled((int)Math.Round(maximum * Math.Max(0, Math.Min(range, y - thumb.Height / 2)) / (double)range));
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) { dragging = true; Capture = true; Seek(e.Y); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (dragging) Seek(e.Y);
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            dragging = false;
+            Capture = false;
+            base.OnMouseUp(e);
         }
     }
 }

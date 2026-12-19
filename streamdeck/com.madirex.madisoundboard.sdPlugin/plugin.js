@@ -97,7 +97,7 @@ async function refresh() {
             try { cover = "data:image/jpeg;base64," + (await fs.readFile(sound.cover)).toString("base64"); }
             catch { }
         }
-        const image = keyImage(title, cover, catalog.font || "Impact", catalog.position || "top");
+        const image = keyImage(title, cover, sound?.font || "Impact", sound?.position || "top");
         if (actions.get(context) !== settings) continue;
         const previous = displays.get(context);
         if (!previous) send("setTitle", context, { title: "", target: 0 });
