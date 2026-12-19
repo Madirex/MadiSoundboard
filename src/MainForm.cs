@@ -256,10 +256,12 @@ namespace MadiSoundboard
             grid.DragDrop += GridDragDrop;
             grid.Paint += (sender, args) =>
             {
-                if (dragMarkIndex < 0 || dragMarkIndex >= grid.Controls.Count) return;
-                var control = grid.Controls[dragMarkIndex];
-                using (var pen = new Pen(Color.MediumAquamarine, 3))
-                    args.Graphics.DrawLine(pen, 6, control.Top - 5, grid.Width - 6, control.Top - 5);
+                if (draggedTile == null) return;
+                if (dragMarkIndex >= 0 && dragMarkIndex < grid.Controls.Count)
+                {
+                    var control = grid.Controls[dragMarkIndex];
+                    using (var pen = new Pen(Color.MediumAquamarine, 3)) args.Graphics.DrawLine(pen, control.Left - 5, control.Top + 8, control.Left - 5, control.Bottom - 8);
+                }
             };
             viewport.Resize += (sender, args) => LayoutGrid();
             Resize += (sender, args) => PositionEditor();
@@ -437,9 +439,11 @@ namespace MadiSoundboard
             if (selectedGroupId != null)
             {
                 var parent = Settings.Groups.FirstOrDefault(item => item.Id == selectedGroupId);
-                var back = new FolderTile(null, true, () => OpenGroup(parent == null ? null : parent.ParentId), null);
+                string parentId = parent == null ? null : parent.ParentId;
+                var back = new FolderTile(null, true, () => OpenGroup(parentId), null);
                 back.MouseWheel += ScrollWheel;
-                BindTileDrag(back);
+                BindFolderDrop(back, parentId);
+                tips.SetToolTip(back, "Suelta un sonido aquí para moverlo a la carpeta anterior");
                 grid.Controls.Add(back);
             }
             foreach (var group in Settings.Groups.Where(item => item.ParentId == selectedGroupId)
@@ -448,7 +452,7 @@ namespace MadiSoundboard
                 var folder = new FolderTile(group, false, () => OpenGroup(group.Id), point => ShowGroupMenu(group, point));
                 folder.MouseWheel += ScrollWheel;
                 folder.Tag = group;
-                BindTileDrag(folder);
+                BindFolderDrop(folder, group.Id);
                 grid.Controls.Add(folder);
             }
             foreach (var clip in Settings.Clips.OrderBy(item => item.Position < 0 ? int.MaxValue : item.Position))
@@ -514,8 +518,8 @@ namespace MadiSoundboard
             for (int i = 0; i < grid.Controls.Count; i++)
             {
                 var control = grid.Controls[i];
-                if (control == draggedTile || !(control.Tag is Clip) && !(control.Tag is SoundGroup)) continue;
-                if (local.Y < control.Top + control.Height / 2)
+                if (control == draggedTile || !(control.Tag is Clip)) continue;
+                if (local.Y >= control.Top && local.Y <= control.Bottom && local.X < control.Left + control.Width / 2)
                 {
                     index = i;
                     break;
@@ -523,6 +527,63 @@ namespace MadiSoundboard
             }
             dragMarkIndex = index;
             grid.Invalidate();
+        }
+
+        private Clip GetDraggedClip(DragEventArgs args)
+        {
+            if (draggedTile == null || !args.Data.GetDataPresent(DragFormat) || args.Data.GetData(DragFormat) != draggedTile) return null;
+            return draggedTile.Tag as Clip;
+        }
+
+        private void BindFolderDrop(FolderTile folder, string destinationId)
+        {
+            folder.AllowDrop = true;
+            DragEventHandler dragOver = (sender, args) =>
+            {
+                var clip = GetDraggedClip(args);
+                bool canMove = clip != null && clip.GroupId != destinationId;
+                args.Effect = canMove ? DragDropEffects.Move : DragDropEffects.None;
+                folder.SetDropTarget(canMove);
+                InvalidateDragMark();
+            };
+            folder.DragEnter += dragOver;
+            folder.DragOver += dragOver;
+            folder.DragLeave += (sender, args) => folder.SetDropTarget(false);
+            folder.DragDrop += (sender, args) =>
+            {
+                var clip = GetDraggedClip(args);
+                folder.SetDropTarget(false);
+                if (clip == null || clip.GroupId == destinationId) return;
+                args.Effect = DragDropEffects.Move;
+                // Refresh the grid once the drag has finished, so the active tile is not disposed during the drop.
+                BeginInvoke((Action)(() => MoveClipToGroup(clip, destinationId)));
+            };
+        }
+
+        private void MoveClipToGroup(Clip clip, string destinationId)
+        {
+            if (!Settings.Clips.Contains(clip) || clip.GroupId == destinationId) return;
+            var destination = Settings.Groups.FirstOrDefault(item => item.Id == destinationId);
+            if (destinationId != null && destination == null) return;
+            if (editor != null && editor.Item == clip) CloseEditor();
+            if (audio != null) audio.Stop(clip);
+            string previousGroup = clip.GroupId;
+            int previousPosition = clip.Position;
+            try
+            {
+                clip.GroupId = destinationId;
+                clip.Position = -1;
+                library.SaveClip(clip, clip.Name, clip.Cover, previousGroup);
+            }
+            catch (Exception error)
+            {
+                clip.GroupId = previousGroup;
+                clip.Position = previousPosition;
+                SetNotice("No se pudo mover el sonido: " + error.Message, true);
+                return;
+            }
+            RefreshGrid(null);
+            SetNotice("«" + clip.Name + "» movido a " + (destination == null ? "la biblioteca principal" : destination.Name) + ".");
         }
 
         private void InvalidateDragMark()
@@ -538,12 +599,28 @@ namespace MadiSoundboard
             int target = dragMarkIndex;
             InvalidateDragMark();
             if (tile == null || draggedTile != tile || target < 0) return;
+            if (!(tile.Tag is Clip)) return;
             int from = grid.Controls.IndexOf(tile);
             if (from < 0 || target >= grid.Controls.Count) return;
             if (target > from) target--;
             if (target == from) return;
-            grid.Controls.SetChildIndex(tile, target);
-            PersistTileOrder();
+            Point pointer = grid.PointToClient(new Point(args.X, args.Y));
+            var targetTile = grid.Controls.Cast<Control>().FirstOrDefault(control => control != tile && control.Tag is Clip && control.Bounds.Contains(pointer));
+            if (targetTile != null && targetTile.Tag is Clip)
+            {
+                var ordered = grid.Controls.Cast<Control>().Where(control => control.Tag is Clip).ToList();
+                ordered.Remove(tile);
+                int targetClip = ordered.IndexOf(targetTile);
+                if (targetClip >= 0 && pointer.X > targetTile.Left + targetTile.Width / 2) targetClip++;
+                ordered.Insert(Math.Max(0, Math.Min(targetClip, ordered.Count)), tile);
+                int position = 0;
+                foreach (Control control in ordered) ((Clip)control.Tag).Position = position++;
+            }
+            else
+            {
+                grid.Controls.SetChildIndex(tile, target);
+                PersistTileOrder();
+            }
             library.Save();
             RefreshGrid(null);
         }

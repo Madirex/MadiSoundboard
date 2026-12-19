@@ -1,5 +1,5 @@
 #define AppName "Madi Soundboard"
-#define AppVersion "0.15.0"
+#define AppVersion "0.16.1"
 
 [Setup]
 AppId=MadiSoundboard

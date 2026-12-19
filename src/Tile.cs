@@ -242,6 +242,7 @@ namespace MadiSoundboard
         private readonly Action open;
         private readonly Action<Point> menu;
         private bool hover;
+        private bool dropTarget;
         private readonly Font caption = new Font("Segoe UI", 10, FontStyle.Bold);
         private readonly Font detail = new Font("Segoe UI", 9);
 
@@ -295,10 +296,22 @@ namespace MadiSoundboard
                         g.FillRectangle(brush, 39, 58, 72, 47);
                     }
                 }
+                if (!back)
+                {
+                    var badge = new Rectangle(bounds.Right - 29, bounds.Bottom - 29, 24, 21);
+                    using (var badgePath = Tile.Round(badge, 5))
+                    using (var badgeBrush = new SolidBrush(Color.FromArgb(230, 21, 21, 32)))
+                        g.FillPath(badgeBrush, badgePath);
+                    using (var folderBrush = new SolidBrush(Color.FromArgb(245, 220, 199, 255)))
+                    {
+                        g.FillRectangle(folderBrush, badge.X + 4, badge.Y + 6, 7, 4);
+                        g.FillRectangle(folderBrush, badge.X + 3, badge.Y + 9, 17, 8);
+                    }
+                }
                 if (hover || Focused)
                     using (var shade = new SolidBrush(Color.FromArgb(35, Color.White))) g.FillRectangle(shade, bounds);
                 g.Restore(state);
-                using (var pen = new Pen(hover ? Color.FromArgb(178, 160, 255) : Color.FromArgb(88, 82, 125), 2)) g.DrawPath(pen, shape);
+                using (var pen = new Pen(dropTarget ? Color.MediumAquamarine : hover ? Color.FromArgb(178, 160, 255) : Color.FromArgb(88, 82, 125), dropTarget ? 3 : 2)) g.DrawPath(pen, shape);
             }
             TextRenderer.DrawText(g, back ? "Volver" : group.Name, caption, new Rectangle(4, 141, 140, 23), Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
@@ -313,6 +326,12 @@ namespace MadiSoundboard
             if (e.Button == MouseButtons.Left) open();
             else if (e.Button == MouseButtons.Right && menu != null) menu(PointToScreen(e.Location));
             base.OnMouseClick(e);
+        }
+        public void SetDropTarget(bool value)
+        {
+            if (dropTarget == value) return;
+            dropTarget = value;
+            Invalidate();
         }
         protected override void OnKeyDown(KeyEventArgs e)
         {

@@ -38,7 +38,7 @@ Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Las port
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.15.0 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.16.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
 3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido.
 
@@ -46,7 +46,7 @@ El texto de las teclas usa las opciones normales de Stream Deck; Madi solo enví
 
 Al lanzar un sonido desde Stream Deck, la tecla muestra el tiempo restante en **m:ss** y unas barras que siguen el nivel del audio. Cuando acaba o se detiene, vuelve a su miniatura y nombre. Requiere el plugin 1.6.0 y Madi Soundboard 0.15.0 o posteriores.
 
-Las carpetas de Madi se pueden abrir y anidar. La primera tarjeta dentro de una carpeta permite volver. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
+Las carpetas de Madi se pueden abrir y anidar. Sus tarjetas tienen un pequeño icono de carpeta en la esquina inferior derecha. Arrastra un sonido sobre una carpeta para moverlo dentro, o sobre **Volver** para sacarlo al nivel anterior. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
 
 Para cortar toda la reproducción, asigna la acción **Detener sonidos**.
 
