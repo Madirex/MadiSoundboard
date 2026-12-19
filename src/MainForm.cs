@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -53,12 +53,7 @@ namespace MadiSoundboard
         private readonly CheckBox startup = new Switch();
         private readonly Switch listen = new Switch();
         private readonly Switch rollingCapture = new Switch();
-        private readonly System.Windows.Forms.Timer rollingTimer = new System.Windows.Forms.Timer { Interval = 60000 };
-        private readonly object rollingLock = new object();
-        private NAudio.Wave.WasapiLoopbackCapture loopbackCapture;
-        private NAudio.Wave.WaveFileWriter rollingWriter;
-        private string rollingPath;
-        private string previousMinutePath;
+        private RollingAudioBuffer rollingBuffer;
         private bool rollingEnabled;
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
@@ -239,7 +234,6 @@ namespace MadiSoundboard
             rollingCapture.Text = "Guardar los últimos 60 segundos";
             rollingCapture.Checked = false;
             rollingCapture.CheckedChanged += (sender, args) => EnableRollingCapture(rollingCapture.Checked);
-            rollingTimer.Tick += (sender, args) => RotateRollingCapture();
             groupsBar.SetBounds(23, 146, 964, 45);
             groupsBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             groupsBar.AutoScroll = false;
@@ -373,9 +367,7 @@ namespace MadiSoundboard
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
             rollingEnabled = false;
-            rollingTimer.Stop();
             StopRollingCapture();
-            rollingTimer.Dispose();
             if (streamDeck != null) streamDeck.Dispose();
             Disconnect();
             if (hotkeys != null) hotkeys.Dispose();
@@ -979,6 +971,7 @@ namespace MadiSoundboard
                 using (var dialog = new RecordDialog(path))
                 {
                     dialog.LastMinute = SaveLastMinute;
+                    dialog.InstantState = () => rollingBuffer == null ? null : new InstantAudioState { DurationMs = rollingBuffer.DurationMs, Peaks = rollingBuffer.Peaks };
                     dialog.Controls.Add(rollingCapture);
                     try
                     {
@@ -995,15 +988,13 @@ namespace MadiSoundboard
             rollingEnabled = enabled;
             if (!enabled)
             {
-                rollingTimer.Stop();
-                StopRollingCapture();
+                    StopRollingCapture();
                 SetNotice("La captura de los últimos 60 segundos está apagada.");
                 return;
             }
             try
             {
                 StartRollingCapture();
-                rollingTimer.Start();
                 SetNotice("Se están guardando temporalmente los últimos 60 segundos de audio del PC.");
             }
             catch (Exception error)
@@ -1015,125 +1006,32 @@ namespace MadiSoundboard
 
         private void StartRollingCapture()
         {
-            rollingPath = NewRecordingPath(RecordingFolder(), "Buffer");
-            loopbackCapture = new NAudio.Wave.WasapiLoopbackCapture();
-            rollingWriter = new NAudio.Wave.WaveFileWriter(rollingPath, loopbackCapture.WaveFormat);
-            loopbackCapture.DataAvailable += (sender, args) =>
+            rollingBuffer = new RollingAudioBuffer();
+            rollingBuffer.Failed += error =>
             {
-                lock (rollingLock)
-                    if (rollingWriter != null) rollingWriter.Write(args.Buffer, 0, args.BytesRecorded);
-            };
-            loopbackCapture.RecordingStopped += (sender, args) =>
-            {
-                lock (rollingLock)
+                if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)(() =>
                 {
-                    if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
-                }
-                if (args.Exception != null && !IsDisposed && IsHandleCreated)
-                    BeginInvoke((Action)(() =>
-                    {
-                        if (!rollingEnabled) return;
-                        rollingCapture.Checked = false;
-                        SetNotice("La captura del último minuto se detuvo: " + args.Exception.Message, true);
-                    }));
+                    rollingCapture.Checked = false;
+                    SetNotice("La captura se detuvo: " + error.Message, true);
+                }));
             };
-            loopbackCapture.StartRecording();
+            rollingBuffer.Start();
         }
 
         private void StopRollingCapture()
         {
-            var capture = loopbackCapture;
-            loopbackCapture = null;
-            if (capture != null)
-            {
-                try { capture.StopRecording(); } catch { }
-                capture.Dispose();
-            }
-            lock (rollingLock)
-            {
-                if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
-            }
-            if (rollingPath != null) { try { File.Delete(rollingPath); } catch { } rollingPath = null; }
-            if (previousMinutePath != null) { try { File.Delete(previousMinutePath); } catch { } previousMinutePath = null; }
-        }
-
-        private void RotateRollingCapture()
-        {
-            if (!rollingEnabled || loopbackCapture == null) return;
-            try
-            {
-                string completed = rollingPath;
-                loopbackCapture.StopRecording();
-                loopbackCapture.Dispose();
-                loopbackCapture = null;
-                lock (rollingLock)
-                {
-                    if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
-                }
-                if (previousMinutePath != null) { try { File.Delete(previousMinutePath); } catch { } }
-                previousMinutePath = completed;
-                StartRollingCapture();
-            }
-            catch (Exception error)
-            {
-                rollingCapture.Checked = false;
-                SetNotice("No se pudo actualizar la captura circular: " + error.Message, true);
-            }
+            var previous = rollingBuffer;
+            rollingBuffer = null;
+            if (previous != null) previous.Dispose();
         }
 
         private string SaveLastMinute()
         {
-            if (!rollingEnabled || loopbackCapture == null) throw new InvalidOperationException("Activa primero la captura de los últimos 60 segundos.");
-            string current = rollingPath;
-            loopbackCapture.StopRecording(); loopbackCapture.Dispose(); loopbackCapture = null;
-            lock (rollingLock) { if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; } }
-            string output = NewRecordingPath(RecordingFolder(), "Last60Seconds");
-            try
-            {
-                var samples = new List<float>();
-                NAudio.Wave.WaveFormat format = null;
-                foreach (string part in new[] { previousMinutePath, current })
-                {
-                    if (part == null || !File.Exists(part)) continue;
-                    using (var reader = new NAudio.Wave.AudioFileReader(part))
-                    {
-                        if (format == null) format = reader.WaveFormat;
-                        var data = new float[8192]; int read;
-                        while ((read = reader.Read(data, 0, data.Length)) > 0)
-                            for (int i = 0; i < read; i++) samples.Add(data[i]);
-                    }
-                }
-                if (format == null || samples.Count == 0) throw new InvalidOperationException("Todavía no hay audio capturado.");
-                int keep = format.SampleRate * format.Channels * 60;
-                int start = Math.Max(0, samples.Count - keep);
-                using (var writer = new NAudio.Wave.WaveFileWriter(output, format))
-                    writer.WriteSamples(samples.ToArray(), start, samples.Count - start);
-                return output;
-            }
-            finally
-            {
-                try { File.Delete(current); } catch { }
-                StartRollingCapture();
-            }
+            if (!rollingEnabled || rollingBuffer == null) throw new InvalidOperationException("Activa la captura de los últimos 60 segundos.");
+            string output = NewRecordingPath(RecordingFolder(), "InstantReplay");
+            rollingBuffer.Save(output);
+            return output;
         }
-
-        private static void TrimRecordingTail(string path, int maximumMs)
-        {
-            string temp = path + ".tail.wav";
-            using (var reader = new NAudio.Wave.AudioFileReader(path))
-            using (var writer = new NAudio.Wave.WaveFileWriter(temp, reader.WaveFormat))
-            {
-                long totalSamples = (long)(reader.TotalTime.TotalSeconds * reader.WaveFormat.SampleRate);
-                long startSample = Math.Max(0, totalSamples - (long)maximumMs * reader.WaveFormat.SampleRate / 1000);
-                reader.Position = startSample * reader.WaveFormat.BlockAlign;
-                var buffer = new float[8192];
-                int read;
-                while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) writer.WriteSamples(buffer, 0, read);
-            }
-            File.Delete(path);
-            File.Move(temp, path);
-        }
-
         private void ImportRecording(string source)
         {
             if (source == null || !File.Exists(source)) return;

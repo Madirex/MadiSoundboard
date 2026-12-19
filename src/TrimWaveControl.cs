@@ -27,6 +27,14 @@ namespace MadiSoundboard
         public int TrimEndMs { get { return trimEndMs; } set { trimEndMs = Clamp(value); Invalidate(); } }
         public int PositionMs { get { return positionMs; } set { positionMs = value; Invalidate(); } }
 
+        public void SetLivePeaks(float[] values, int milliseconds)
+        {
+            peaks = values ?? new float[0];
+            durationMs = Math.Max(0, milliseconds);
+            positionMs = durationMs;
+            Invalidate();
+        }
+
         public void MovePlayhead(int deltaMs)
         {
             if (positionMs < 0) positionMs = trimStartMs;
