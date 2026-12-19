@@ -15,6 +15,9 @@ namespace MadiSoundboard
         public readonly Clip Clip;
         public readonly int HeldKey;
         public volatile bool Paused;
+        public volatile int DurationMs;
+        public volatile int RemainingMs;
+        public volatile float Peak;
         public Playback(Clip clip, int heldKey)
         {
             Clip = clip;
@@ -363,6 +366,19 @@ namespace MadiSoundboard
         }
 
         private int position;
+        private long playedSamples;
+        public int DurationMs
+        {
+            get
+            {
+                double count = samples == null ? reader.TotalTime.TotalSeconds * AudioMix.SampleRate * 2 : length;
+                return (int)Math.Min(int.MaxValue, Math.Ceiling(count / (AudioMix.SampleRate * 2.0) * 1000));
+            }
+        }
+        public int RemainingMs
+        {
+            get { return Math.Max(0, DurationMs - (int)(playedSamples / (AudioMix.SampleRate * 2.0) * 1000)); }
+        }
 
         private PlayingClip(float[] data, int count, float level)
         {
@@ -456,11 +472,13 @@ namespace MadiSoundboard
                 int read = samples == null ? source.Read(buffer, total, count - total)
                     : ReadBuffered(buffer, total, count - total);
                 total += read;
+                playedSamples += read;
                 if (total == count || Playback == null || !(Playback.Clip.Loop || Playback.HeldKey != 0))
                     break;
                 if (read == 0 && rewound) break;
                 rewound = true;
                 position = 0;
+                playedSamples = 0;
                 if (reader != null)
                 {
                     reader.Position = 0;
@@ -581,6 +599,8 @@ namespace MadiSoundboard
                     clips.RemoveAt(0);
                 }
                 clip.Playback = playback;
+                playback.DurationMs = clip.DurationMs;
+                playback.RemainingMs = clip.RemainingMs;
                 clips.Add(clip);
             }
         }
@@ -636,6 +656,12 @@ namespace MadiSoundboard
                     var item = clip.Playback.Clip;
                     float level = solo != null && solo != item ? 0 : sounds * Math.Min(100, item.Volume) / 100f;
                     int read = clip.Read(scratch, count);
+                    float peak = 0f;
+                    for (int i = 0; i < read; i += 16)
+                        if (!float.IsNaN(scratch[i]) && !float.IsInfinity(scratch[i]))
+                            peak = Math.Max(peak, Math.Abs(scratch[i]));
+                    clip.Playback.Peak = peak;
+                    clip.Playback.RemainingMs = clip.RemainingMs;
                     for (int i = 0; i < read; i++)
                         buffer[offset + i] += scratch[i] * level;
                     if (read < count)

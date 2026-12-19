@@ -45,7 +45,7 @@ function Build-Profile([string]$name, [string]$model, [int]$rows, [int]$columns)
             ActionID = [guid]::NewGuid().ToString()
             LinkedTitle = $true
             Name = 'Carpeta de sonidos'
-            Plugin = @{ Name = 'Madi Soundboard'; UUID = 'com.madirex.madisoundboard'; Version = '1.4.0.0' }
+            Plugin = @{ Name = 'Madi Soundboard'; UUID = 'com.madirex.madisoundboard'; Version = '1.5.0.0' }
             Resources = $null
             Settings = @{ slot = $slot }
             State = 0

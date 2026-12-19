@@ -853,6 +853,16 @@ namespace MadiSoundboard
             [DataMember] public DeckGroup[] groups;
         }
 
+        [DataContract]
+        private sealed class DeckPlayback
+        {
+            [DataMember] public string id;
+            [DataMember] public int remainingMs;
+            [DataMember] public int durationMs;
+            [DataMember] public float peak;
+            [DataMember] public bool paused;
+        }
+
         private static string Json<T>(T value)
         {
             using (var stream = new MemoryStream())
@@ -864,6 +874,32 @@ namespace MadiSoundboard
 
         private string HandleDeckRequest(string request)
         {
+            if (request.StartsWith("art\t", StringComparison.Ordinal))
+            {
+                var clip = Settings.Clips.Find(candidate => candidate.Id == request.Substring(4));
+                if (clip == null || clip.Cover == null) return "";
+                using (var source = new MemoryStream(clip.Cover))
+                using (var original = Image.FromStream(source))
+                using (var square = new Bitmap(72, 72, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                using (var graphics = Graphics.FromImage(square))
+                using (var output = new MemoryStream())
+                {
+                    int side = Math.Min(original.Width, original.Height);
+                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    graphics.DrawImage(original, new Rectangle(0, 0, 72, 72),
+                        (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
+                    square.Save(output, System.Drawing.Imaging.ImageFormat.Png);
+                    return Convert.ToBase64String(output.ToArray());
+                }
+            }
+            if (request == "status")
+            {
+                if (audio == null) return Json(new DeckPlayback[0]);
+                return Json(Settings.Clips.Select(clip => new { clip, state = audio.Current(clip) })
+                    .Where(entry => entry.state != null && entry.state.DurationMs > 0)
+                    .Select(entry => new DeckPlayback { id = entry.clip.Id, remainingMs = entry.state.RemainingMs,
+                        durationMs = entry.state.DurationMs, peak = entry.state.Peak, paused = entry.state.Paused }).ToArray());
+            }
             if (request == "list" || request == "catalog")
             {
                 var sounds = Settings.Clips.Select(clip => new DeckSound {
