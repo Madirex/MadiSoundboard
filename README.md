@@ -40,17 +40,17 @@ Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Las port
 
 1. Instala Madi Soundboard 0.15.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
-3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido. También puedes arrastrar **Carpeta de sonidos**, elegir una carpeta y pulsarla para navegar por sus sonidos y subcarpetas. La primera tecla permite volver y la última cambia de página si hay más elementos.
+3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido.
 
 El texto de las teclas usa las opciones normales de Stream Deck; Madi solo envía la miniatura y el nombre del sonido. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.png`, `cover.png`, `icon.png` o sus variantes JPG se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
 
-Al lanzar un sonido desde Stream Deck, la tecla muestra el tiempo restante en **m:ss** y unas barras que siguen el nivel del audio. Cuando acaba o se detiene, vuelve a su miniatura y nombre. Requiere el plugin 1.5.0 y Madi Soundboard 0.15.0 o posteriores.
+Al lanzar un sonido desde Stream Deck, la tecla muestra el tiempo restante en **m:ss** y unas barras que siguen el nivel del audio. Cuando acaba o se detiene, vuelve a su miniatura y nombre. Requiere el plugin 1.6.0 y Madi Soundboard 0.15.0 o posteriores.
 
 Las carpetas de Madi se pueden abrir y anidar. La primera tarjeta dentro de una carpeta permite volver. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
 
 Para cortar toda la reproducción, asigna la acción **Detener sonidos**.
 
-El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. La acción **Carpeta de sonidos** usa un perfil incluido con el plugin; Stream Deck puede pedirte que lo instales la primera vez. Para construir el paquete del plugin desde el código fuente, ejecuta `./streamdeck/build-plugin.ps1`.
+El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. Para construir el paquete del plugin desde el código fuente, ejecuta `./streamdeck/build-plugin.ps1`.
 
 ## Reproducción
 
