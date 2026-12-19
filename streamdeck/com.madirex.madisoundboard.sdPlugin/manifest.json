@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Author": "Madirex",
+  "Name": "Madi Soundboard",
+  "Description": "Controla tu biblioteca local de sonidos.",
+  "Version": "1.0.0.0",
+  "UUID": "com.madirex.madisoundboard",
+  "SDKVersion": 2,
+  "Category": "Madi Soundboard",
+  "CategoryIcon": "images/category",
+  "Icon": "images/plugin",
+  "CodePath": "plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Actions": [
+    {
+      "UUID": "com.madirex.madisoundboard.play",
+      "Name": "Reproducir sonido",
+      "Icon": "images/play",
+      "Tooltip": "Lanza un sonido de Madi Soundboard",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "inspector.html",
+      "States": [
+        {
+          "Image": "images/play-key",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "UUID": "com.madirex.madisoundboard.stop",
+      "Name": "Detener sonidos",
+      "Icon": "images/stop",
+      "Tooltip": "Detiene todos los sonidos",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "images/stop-key"
+        }
+      ]
+    }
+  ]
+}

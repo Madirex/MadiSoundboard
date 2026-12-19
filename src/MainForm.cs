@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Windows.Forms;
 using NAudio.CoreAudioApi;
 
@@ -17,7 +21,10 @@ namespace MadiSoundboard
         private static readonly Color Green = Color.FromArgb(110, 229, 179);
         private readonly Library library;
         private Settings Settings { get { return library.Settings; } }
-        private readonly Dictionary<int, Clip> registered = new Dictionary<int, Clip>();
+        private Hotkeys hotkeys;
+        private StreamDeckBridge streamDeck;
+        private readonly HashSet<Clip> deckHeld = new HashSet<Clip>();
+        private readonly Dictionary<Clip, int[]> heldChords = new Dictionary<Clip, int[]>();
         private readonly HashSet<Clip> unavailable = new HashSet<Clip>();
         private readonly Choice mic = new Choice();
         private readonly Choice headphones = new Choice();
@@ -49,7 +56,7 @@ namespace MadiSoundboard
         private static extern short GetAsyncKeyState(int key);
         private string outputId;
         private string inputLabel;
-        private int nextHotkey;
+
 
         public MainForm(Library library)
         {
@@ -250,9 +257,20 @@ namespace MadiSoundboard
             mixer.Visible = audio == null;
             if (StartInTray && audio != null) Hide();
             else if (StartInTray) RestoreFromTray();
+            try
+            {
+                hotkeys = new Hotkeys();
+                hotkeys.Capturing = () => Visible && editor != null && editor.CapturingShortcut;
+                hotkeys.CaptureChanged = (keys, down) => BeginInvoke((Action)(() => { if (editor != null) editor.RecordShortcut(keys, down); }));
+                hotkeys.Triggered = clip => BeginInvoke((Action)(() => TriggerHotkey(clip)));
+            }
+            catch (Exception error) { SetNotice("No se pudieron iniciar los atajos: " + error.Message, true); }
             foreach (var clip in Settings.Clips)
-                if (clip.HotkeyKey != 0 && !Register(clip))
+                if (Hotkeys.KeysFor(clip).Length != 0 && !Register(clip))
                     unavailable.Add(clip);
+            streamDeck = new StreamDeckBridge(
+                request => (string)Invoke((Func<string>)(() => HandleDeckRequest(request))),
+                () => { if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)ReleaseDeckKeys); });
             RefreshGrid(null);
             if (unavailable.Count > 0)
                 SetNotice("Algunos atajos están ocupados. Puedes cambiarlos en Editar sonido.", true);
@@ -261,9 +279,9 @@ namespace MadiSoundboard
 
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
+            if (streamDeck != null) streamDeck.Dispose();
             Disconnect();
-            foreach (int id in registered.Keys)
-                Hotkeys.UnregisterHotKey(Handle, id);
+            if (hotkeys != null) hotkeys.Dispose();
             tray.Visible = false;
             tray.Dispose();
             trayMenu.Dispose();
@@ -277,13 +295,6 @@ namespace MadiSoundboard
             if (message.Msg == Program.RestoreMessage)
             {
                 RestoreFromTray();
-                return;
-            }
-            Clip clip;
-            if (message.Msg == Hotkeys.Message && registered.TryGetValue(message.WParam.ToInt32(), out clip))
-            {
-                if (audio != null && Enabled && Application.OpenForms.Count == 1 && (editor == null || !editor.CapturingShortcut))
-                    Play(clip, (int)clip.HotkeyKey);
                 return;
             }
             base.WndProc(ref message);
@@ -344,7 +355,8 @@ namespace MadiSoundboard
             {
                 if (clip.Name.IndexOf(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) < 0)
                     continue;
-                string shortcut = clip.HotkeyKey == 0 ? "Añadir atajo" : Hotkeys.Describe(clip.HotkeyModifiers, clip.HotkeyKey);
+                int[] keys = Hotkeys.KeysFor(clip);
+                string shortcut = keys.Length == 0 ? "Añadir atajo" : Hotkeys.Describe(keys);
                 if (unavailable.Contains(clip))
                     shortcut += " (ocupado)";
                 var tile = new Tile(clip, shortcut, key => Play(clip, key), focus => Edit(clip, focus));
@@ -518,9 +530,63 @@ namespace MadiSoundboard
             catch (Exception error) { SetNotice("No se pudieron guardar los ajustes: " + error.Message, true); }
         }
 
+        [DataContract]
+        private sealed class DeckSound
+        {
+            [DataMember] public string id;
+            [DataMember] public string name;
+            [DataMember] public string cover;
+        }
+
+        private string HandleDeckRequest(string request)
+        {
+            if (request == "list")
+            {
+                var sounds = Settings.Clips.Select(clip => new DeckSound {
+                    id = clip.Id, name = clip.Name,
+                    cover = clip.Cover == null ? null : Path.ChangeExtension(library.PathFor(clip), ".jpg")
+                }).ToArray();
+                using (var stream = new MemoryStream())
+                {
+                    new DataContractJsonSerializer(typeof(DeckSound[])).WriteObject(stream, sounds);
+                    return Encoding.UTF8.GetString(stream.ToArray());
+                }
+            }
+            if (request == "stop")
+            {
+                StopSounds();
+                deckHeld.Clear();
+                return "ok";
+            }
+            string[] parts = request.Split('\t');
+            if (parts.Length != 2) return "error";
+            var item = Settings.Clips.Find(clip => clip.Id == parts[1]);
+            if (item == null || audio == null) return "error";
+            if (parts[0] == "down")
+            {
+                if (item.Mode == PlaybackMode.Hold) deckHeld.Add(item);
+                Play(item, -1);
+                return "ok";
+            }
+            if (parts[0] == "up")
+            {
+                if (deckHeld.Remove(item) && audio.Current(item) != null && audio.Current(item).HeldKey == -1) audio.Stop(item);
+                return "ok";
+            }
+            return "error";
+        }
+
+        private void ReleaseDeckKeys()
+        {
+            if (audio != null)
+                foreach (var clip in deckHeld)
+                    if (audio.Current(clip) != null && audio.Current(clip).HeldKey == -1) audio.Stop(clip);
+            deckHeld.Clear();
+        }
+
         private async void Play(Clip clip, int key)
         {
-            Edit(clip, false);
+            if (Visible) Edit(clip, false);
             if (audio == null)
             {
                 mixer.Visible = true;
@@ -580,28 +646,38 @@ namespace MadiSoundboard
 
         private bool Register(Clip clip)
         {
-            if (registered.Values.Any(other => other.HotkeyKey == clip.HotkeyKey && other.HotkeyModifiers == clip.HotkeyModifiers))
+            if (hotkeys == null || hotkeys.Registered.Any(other => Hotkeys.KeysFor(other).SequenceEqual(Hotkeys.KeysFor(clip))))
                 return false;
-            if (nextHotkey == 0xBFFF)
-                nextHotkey = 0;
-            while (registered.ContainsKey(++nextHotkey))
-            {
-                if (nextHotkey == 0xBFFF)
-                    nextHotkey = 0;
-            }
-            if (!Hotkeys.Register(Handle, nextHotkey, clip.HotkeyModifiers, clip.HotkeyKey))
-                return false;
-            registered.Add(nextHotkey, clip);
+            hotkeys.Registered.Add(clip);
             return true;
         }
 
         private void Unregister(Clip clip)
         {
-            int id = registered.FirstOrDefault(pair => pair.Value == clip).Key;
-            if (id == 0)
-                return;
-            Hotkeys.UnregisterHotKey(Handle, id);
-            registered.Remove(id);
+            if (hotkeys != null) hotkeys.Registered.Remove(clip);
+            heldChords.Remove(clip);
+        }
+
+        private void TriggerHotkey(Clip clip)
+        {
+            if (audio == null || !Enabled || Application.OpenForms.Count != 1 || (editor != null && editor.CapturingShortcut)) return;
+            if (ContainsFocus)
+            {
+                Control focused = this;
+                while (focused is ContainerControl && ((ContainerControl)focused).ActiveControl != null)
+                    focused = ((ContainerControl)focused).ActiveControl;
+                if (focused is TextBox || search.Focused || (editor != null && editor.HasTextFocus)) return;
+            }
+            heldChords[clip] = Hotkeys.KeysFor(clip);
+            Play(clip, -2);
+        }
+
+        private bool ChordHeld(Clip clip)
+        {
+            int[] keys;
+            return heldChords.TryGetValue(clip, out keys) && keys.All(key =>
+                key == 0x5B ? (GetAsyncKeyState(0x5B) & 0x8000) != 0 || (GetAsyncKeyState(0x5C) & 0x8000) != 0
+                : (GetAsyncKeyState(key) & 0x8000) != 0);
         }
 
         private void UpdatePlayback()
@@ -609,10 +685,11 @@ namespace MadiSoundboard
             triggered.RemoveWhere(clip =>
             {
                 var current = audio == null ? null : audio.Current(clip);
-                if (current == null) return true;
-                if (current.HeldKey == 0 || (GetAsyncKeyState(current.HeldKey) & 0x8000) != 0)
+                if (current == null) { heldChords.Remove(clip); return true; }
+                if (current.HeldKey == 0 || current.HeldKey == -1 || (current.HeldKey == -2 ? ChordHeld(clip) : (GetAsyncKeyState(current.HeldKey) & 0x8000) != 0))
                     return false;
                 audio.Stop(clip);
+                heldChords.Remove(clip);
                 return true;
             });
             foreach (Tile tile in grid.Controls)
@@ -670,7 +747,7 @@ namespace MadiSoundboard
                 panel.Save = () =>
                 {
                     bool rebuild = clip.Cover != panel.Cover || clip.Name != panel.ClipName ||
-                        clip.HotkeyKey != panel.HotkeyKey || clip.HotkeyModifiers != panel.HotkeyModifiers;
+                        !Hotkeys.KeysFor(clip).SequenceEqual(panel.HotkeyKeys);
                     string error = SaveEdit(clip, panel);
                     if (error == null && rebuild) RefreshGrid(clip);
                     return error;
@@ -694,22 +771,23 @@ namespace MadiSoundboard
 
         private string SaveEdit(Clip clip, ClipEditor editor)
         {
-            uint key = clip.HotkeyKey, modifiers = clip.HotkeyModifiers;
+            int[] key = Hotkeys.KeysFor(clip);
+            uint legacyKey = clip.HotkeyKey, modifiers = clip.HotkeyModifiers;
             byte[] cover = clip.Cover;
             string name = clip.Name;
             int volume = clip.Volume;
             bool wasUnavailable = unavailable.Contains(clip);
-            bool changesKey = key != editor.HotkeyKey || modifiers != editor.HotkeyModifiers || wasUnavailable;
+            bool changesKey = !key.SequenceEqual(editor.HotkeyKeys) || wasUnavailable;
             if (changesKey)
             {
                 Unregister(clip);
-                clip.HotkeyKey = editor.HotkeyKey;
-                clip.HotkeyModifiers = editor.HotkeyModifiers;
+                clip.HotkeyKeys = editor.HotkeyKeys;
+                clip.HotkeyKey = clip.HotkeyModifiers = 0;
             }
             try
             {
-                if (changesKey && clip.HotkeyKey != 0 && !Register(clip))
-                    throw new InvalidOperationException("Ese atajo está ocupado o reservado por Windows.");
+                if (changesKey && clip.HotkeyKeys.Length != 0 && !Register(clip))
+                    throw new InvalidOperationException("Ese atajo ya está asignado a otro sonido o no está disponible.");
                 clip.Cover = editor.Cover;
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
@@ -722,9 +800,10 @@ namespace MadiSoundboard
                 if (changesKey)
                 {
                     Unregister(clip);
-                    clip.HotkeyKey = key;
+                    clip.HotkeyKeys = key;
+                    clip.HotkeyKey = legacyKey;
                     clip.HotkeyModifiers = modifiers;
-                    if (key != 0 && !wasUnavailable && !Register(clip))
+                    if (key.Length != 0 && !wasUnavailable && !Register(clip))
                         unavailable.Add(clip);
                 }
                 clip.Cover = cover;

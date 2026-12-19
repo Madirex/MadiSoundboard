@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><style>
+body{background:#25252d;color:#e8e8f2;font:13px system-ui;margin:16px}
+label{display:block;color:#b9b8cb;margin-bottom:8px}
+select,button{box-sizing:border-box;width:100%;padding:8px;border-radius:6px;border:1px solid #525267;background:#33333f;color:#fff;font:inherit}
+button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
+</style></head>
+<body><label for="sounds">Sonido de Madi Soundboard</label><select id="sounds"><option value="">Cargando…</option></select>
+<button id="refresh">Actualizar biblioteca</button><p id="status"></p>
+<script>
+let ws, context, action, settings = {};
+const select = document.getElementById("sounds");
+const status = document.getElementById("status");
+function send(event, payload) { ws.send(JSON.stringify({ event, context, action, payload })); }
+function refresh() { if (ws?.readyState === WebSocket.OPEN) send("sendToPlugin", { list: true }); }
+document.getElementById("refresh").onclick = refresh;
+select.onchange = () => { settings = { soundId: select.value }; send("setSettings", settings); };
+function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+    const details = JSON.parse(actionInfo);
+    context = details.context || uuid;
+    action = details.action;
+    settings = details.payload.settings || {};
+    ws = new WebSocket("ws://127.0.0.1:" + port);
+    ws.onopen = () => {
+        ws.send(JSON.stringify({ event: registerEvent, uuid }));
+        refresh();
+    };
+    ws.onmessage = ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.event !== "sendToPropertyInspector") return;
+        const { sounds, connected } = message.payload;
+        select.replaceChildren(new Option("Seleccionar…", ""));
+        for (const sound of sounds) select.add(new Option(sound.name, sound.id));
+        if (settings.soundId && !sounds.some(sound => sound.id === settings.soundId))
+            select.add(new Option("Sonido no disponible", settings.soundId));
+        select.value = settings.soundId || "";
+        status.textContent = connected ? sounds.length + " sonidos disponibles" : "Abre Madi Soundboard y pulsa Actualizar biblioteca.";
+    };
+}
+</script></body></html>

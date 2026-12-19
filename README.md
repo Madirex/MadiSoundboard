@@ -22,6 +22,21 @@ La **X** oculta la ventana. El micrófono, la mezcla y los atajos siguen activos
 
 Arrastra archivos a la ventana o pulsa **Añadir sonido**. Haz clic en una portada para reproducirla. Abre **•••** para cambiar la imagen, el nombre, el volumen o el atajo. Escribe parte del título en **Buscar** para encontrar un clip.
 
+## Atajos globales
+
+Pulsa el campo de atajo, mantén pulsadas todas las teclas de la combinación y después suéltalas. Puedes combinar varias teclas normales, teclas de función y modificadores (Ctrl, Alt, Mayús y Windows). Por ejemplo, Ctrl + Mayús + A + B. Esc cancela la edición. Los atajos anteriores se migran automáticamente.
+
+Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban las teclas también. Si dos atajos comparten teclas, la combinación más larga tiene prioridad cuando se completa dentro de 140 ms. En el modo Pulsa para bucle, al soltar una de las teclas se detiene el sonido.
+
+## Stream Deck
+
+1. Instala Madi Soundboard 0.6.0 o posterior y ábrelo.
+2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
+3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla. Selecciona un clip en su configuración. La tecla se actualiza con el nombre y la miniatura del sonido.
+4. Si quieres cortar toda la reproducción, asigna la acción **Detener sonidos**.
+
+El plugin utiliza una conexión local de Windows y respeta los modos de reproducción configurados en Madi. Los sonidos siguen en tu biblioteca local. Para compilar el instalador del plugin desde el código fuente, ejecuta `npx --yes --package @elgato/cli streamdeck pack streamdeck/com.madirex.madisoundboard.sdPlugin --output dist --force`.
+
 ## Reproducción
 
 Al lanzar un clip se abre su panel derecho. También puedes abrirlo con **•••**. Allí puedes editar la miniatura, el nombre, el volumen y el atajo. Los cambios se guardan por sonido.

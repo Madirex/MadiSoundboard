@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Drawing.Imaging;
 using System.Drawing;
 using System.Windows.Forms;
@@ -12,8 +13,8 @@ namespace MadiSoundboard
         private readonly TextBox shortcut = new TextBox();
         private readonly LevelField volume = new LevelField();
         private readonly Label hint = new Label();
-        public uint HotkeyModifiers { get; private set; }
-        public uint HotkeyKey { get; private set; }
+        public int[] HotkeyKeys { get; private set; }
+        private int[] recording = new int[0];
         public string ClipName { get { return name.Text.Trim(); } }
         public int Volume { get { return (int)volume.Value; } }
         public Func<string> Save;
@@ -24,6 +25,7 @@ namespace MadiSoundboard
         public Action Dismiss;
         public Action SaveOptions;
         public bool CapturingShortcut { get { return shortcut.Focused; } }
+        public bool HasTextFocus { get { return name.Focused || volume.ContainsFocus || shortcut.Focused; } }
         public void FocusShortcut() { shortcut.Focus(); }
         private readonly Label status = new Label();
 
@@ -72,15 +74,16 @@ namespace MadiSoundboard
             volume.Value = Math.Max(0, Math.Min(100, clip.Volume));
             volume.SetBounds(199, 129, 98, 34);
             Controls.Add(volume);
-            HotkeyKey = clip.HotkeyKey;
-            HotkeyModifiers = clip.HotkeyModifiers;
+            HotkeyKeys = Hotkeys.KeysFor(clip);
+            shortcut.Enter += (sender, args) => { recording = new int[0]; hint.Text = "Mantén las teclas juntas y suéltalas."; };
+            shortcut.Leave += (sender, args) => { recording = new int[0]; ShowShortcut(); };
             shortcut.ReadOnly = true;
             shortcut.Cursor = Cursors.Hand;
             shortcut.AccessibleName = "Atajo global";
             Controls.Add(new Field(shortcut, 16, 170, 193));
             AddButton("Quitar", 216, 170, 81, () =>
             {
-                HotkeyModifiers = HotkeyKey = 0;
+                HotkeyKeys = new int[0];
                 ShowShortcut();
                 TrySave();
             });
@@ -150,30 +153,31 @@ namespace MadiSoundboard
             SaveOptions();
         }
 
-        protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+        public void RecordShortcut(int[] held, bool down)
         {
-            if (!shortcut.Focused)
-                return base.ProcessCmdKey(ref message, keyData);
-            Keys key = keyData & Keys.KeyCode;
-            if (key == Keys.Tab || key == Keys.Escape || key == Keys.Enter)
-                return base.ProcessCmdKey(ref message, keyData);
-            if (key == Keys.ShiftKey || key == Keys.ControlKey || key == Keys.Menu)
-                return true;
-
-            uint modifiers = 0;
-            if ((keyData & Keys.Control) != 0) modifiers |= Hotkeys.Control;
-            if ((keyData & Keys.Alt) != 0) modifiers |= Hotkeys.Alt;
-            if ((keyData & Keys.Shift) != 0) modifiers |= Hotkeys.Shift;
-            if ((key < Keys.F1 || key > Keys.F11) && (modifiers & (Hotkeys.Control | Hotkeys.Alt)) == 0)
+            if (!CapturingShortcut) return;
+            if (down && held.Length == 1 && held[0] == (int)Keys.Escape)
             {
-                hint.Text = "Usa F1–F11 o una combinación con Ctrl o Alt.";
-                return true;
+                recording = new int[0];
+                name.Focus();
+                return;
             }
-            HotkeyKey = (uint)key;
-            HotkeyModifiers = modifiers;
-            ShowShortcut();
-            if (TrySave()) name.Focus();
-            return true;
+            if (down && held.Length >= recording.Length)
+            {
+                recording = held;
+                shortcut.Text = Hotkeys.Describe(recording);
+            }
+            if (held.Length == 0 && recording.Length != 0)
+            {
+                HotkeyKeys = recording;
+                recording = new int[0];
+                if (TrySave()) name.Focus();
+                else
+                {
+                    HotkeyKeys = Hotkeys.KeysFor(Item);
+                    shortcut.Text = HotkeyKeys.Length == 0 ? "Haz clic y pulsa las teclas" : Hotkeys.Describe(HotkeyKeys);
+                }
+            }
         }
 
         private void ChooseCover()
@@ -220,8 +224,8 @@ namespace MadiSoundboard
 
         private void ShowShortcut()
         {
-            shortcut.Text = HotkeyKey == 0 ? "Haz clic y pulsa el atajo" : Hotkeys.Describe(HotkeyModifiers, HotkeyKey);
-            hint.Text = "Usa F1–F11 o una combinación con Ctrl o Alt.";
+            shortcut.Text = HotkeyKeys == null || HotkeyKeys.Length == 0 ? "Haz clic y pulsa las teclas" : Hotkeys.Describe(HotkeyKeys);
+            hint.Text = "Mantén las teclas juntas y suéltalas.";
         }
 
         private bool TrySave()

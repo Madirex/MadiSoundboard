@@ -17,6 +17,8 @@ namespace MadiSoundboard
         [DataMember(Name = "Cover", EmitDefaultValue = false)] internal byte[] LegacyCover;
         public byte[] Cover;
         [DataMember] public int Volume;
+        [DataMember(EmitDefaultValue = false)] public int[] HotkeyKeys;
+        [DataMember(EmitDefaultValue = false)] public string Id;
         [DataMember] public uint HotkeyModifiers;
         [DataMember] public uint HotkeyKey;
         [DataMember] public PlaybackMode Mode;
@@ -71,13 +73,16 @@ namespace MadiSoundboard
 
             Directory.CreateDirectory(ProfileFolder);
             Settings = File.Exists(settingsFile) ? Load(settingsFile) : new Settings();
+            bool changed = false;
             foreach (var clip in Settings.Clips)
             {
+                if (string.IsNullOrEmpty(clip.Id)) { clip.Id = Guid.NewGuid().ToString("N"); changed = true; }
+                if (clip.HotkeyKeys == null) { clip.HotkeyKeys = Hotkeys.KeysFor(clip); changed = true; }
                 string cover = Path.ChangeExtension(PathFor(clip), ".jpg");
                 if (File.Exists(cover))
                     clip.Cover = File.ReadAllBytes(cover);
             }
-            if (!File.Exists(settingsFile)) Save();
+            if (changed || !File.Exists(settingsFile)) Save();
         }
 
         private Settings Load(string file)
@@ -253,6 +258,8 @@ namespace MadiSoundboard
             {
                 FileName = AvailableName(ProfileFolder, Path.GetFileNameWithoutExtension(source), extension, null),
                 Name = Path.GetFileNameWithoutExtension(source),
+                Id = Guid.NewGuid().ToString("N"),
+                HotkeyKeys = new int[0],
                 Volume = 100
             };
             string destination = PathFor(clip);
