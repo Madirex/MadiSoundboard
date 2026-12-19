@@ -54,7 +54,7 @@ namespace MadiSoundboard
                     for (int i = 0; i + 4 <= bytes; i += 64)
                         peak = Math.Max(peak, Math.Abs(BitConverter.ToSingle(data, i)));
                 peaks.Enqueue(Math.Min(1f, peak));
-                while (peaks.Count > 900) peaks.Dequeue();
+                while (peaks.Count > seconds * 10) peaks.Dequeue();
             }
         }
 
