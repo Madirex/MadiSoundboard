@@ -58,6 +58,7 @@ namespace MadiSoundboard
         private NAudio.Wave.WasapiLoopbackCapture loopbackCapture;
         private NAudio.Wave.WaveFileWriter rollingWriter;
         private string rollingPath;
+        private string previousMinutePath;
         private bool rollingEnabled;
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
@@ -229,17 +230,14 @@ namespace MadiSoundboard
             });
             toolbar.Controls.Add(folder);
             folder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            var stop = AddButton("■   Detener", 661, 13, 125, StopSounds);
-            var add = AddButton("＋   Añadir sonido", 799, 13, 175, Import, true);
-            var record = AddButton("●   Grabar", 650, 13, 136, RecordComputerAudio, true);
-            toolbar.Controls.Add(stop);
+            var add = AddButton("+   Añadir sonido", 791, 13, 183, Import, true);
+            var record = AddButton("●   Grabar", 665, 13, 116, RecordComputerAudio, true);
             toolbar.Controls.Add(add);
             toolbar.Controls.Add(record);
-            stop.Anchor = record.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            rollingCapture.SetBounds(24, 268, 315, 26);
+            record.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            rollingCapture.SetBounds(20, 188, 315, 26);
             rollingCapture.Text = "Guardar los últimos 60 segundos";
             rollingCapture.Checked = false;
-            Controls.Add(rollingCapture);
             rollingCapture.CheckedChanged += (sender, args) => EnableRollingCapture(rollingCapture.Checked);
             rollingTimer.Tick += (sender, args) => RotateRollingCapture();
             groupsBar.SetBounds(23, 146, 964, 45);
@@ -954,7 +952,7 @@ namespace MadiSoundboard
         {
             using (var dialog = new OpenFileDialog { Filter = "Audio local (*.wav;*.mp3)|*.wav;*.mp3", Multiselect = true })
             {
-                dialog.Title = "Añadir sonidos · puedes grabar desde aquí";
+                dialog.Title = "Añadir sonidos";
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
                 ImportFiles(dialog.FileNames);
@@ -980,8 +978,13 @@ namespace MadiSoundboard
             {
                 using (var dialog = new RecordDialog(path))
                 {
-                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                    ImportRecording(dialog.ResultPath);
+                    dialog.LastMinute = SaveLastMinute;
+                    dialog.Controls.Add(rollingCapture);
+                    try
+                    {
+                        if (dialog.ShowDialog(this) == DialogResult.OK) ImportRecording(dialog.ResultPath);
+                    }
+                    finally { dialog.Controls.Remove(rollingCapture); }
                 }
             }
             catch (Exception error) { SetNotice("No se pudo grabar el audio del PC: " + error.Message, true); }
@@ -1051,6 +1054,7 @@ namespace MadiSoundboard
                 if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
             }
             if (rollingPath != null) { try { File.Delete(rollingPath); } catch { } rollingPath = null; }
+            if (previousMinutePath != null) { try { File.Delete(previousMinutePath); } catch { } previousMinutePath = null; }
         }
 
         private void RotateRollingCapture()
@@ -1066,14 +1070,50 @@ namespace MadiSoundboard
                 {
                     if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
                 }
-                TrimRecordingTail(completed, 60000);
+                if (previousMinutePath != null) { try { File.Delete(previousMinutePath); } catch { } }
+                previousMinutePath = completed;
                 StartRollingCapture();
-                try { File.Delete(completed); } catch { }
             }
             catch (Exception error)
             {
                 rollingCapture.Checked = false;
                 SetNotice("No se pudo actualizar la captura circular: " + error.Message, true);
+            }
+        }
+
+        private string SaveLastMinute()
+        {
+            if (!rollingEnabled || loopbackCapture == null) throw new InvalidOperationException("Activa primero la captura de los últimos 60 segundos.");
+            string current = rollingPath;
+            loopbackCapture.StopRecording(); loopbackCapture.Dispose(); loopbackCapture = null;
+            lock (rollingLock) { if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; } }
+            string output = NewRecordingPath(RecordingFolder(), "Last60Seconds");
+            try
+            {
+                var samples = new List<float>();
+                NAudio.Wave.WaveFormat format = null;
+                foreach (string part in new[] { previousMinutePath, current })
+                {
+                    if (part == null || !File.Exists(part)) continue;
+                    using (var reader = new NAudio.Wave.AudioFileReader(part))
+                    {
+                        if (format == null) format = reader.WaveFormat;
+                        var data = new float[8192]; int read;
+                        while ((read = reader.Read(data, 0, data.Length)) > 0)
+                            for (int i = 0; i < read; i++) samples.Add(data[i]);
+                    }
+                }
+                if (format == null || samples.Count == 0) throw new InvalidOperationException("Todavía no hay audio capturado.");
+                int keep = format.SampleRate * format.Channels * 60;
+                int start = Math.Max(0, samples.Count - keep);
+                using (var writer = new NAudio.Wave.WaveFileWriter(output, format))
+                    writer.WriteSamples(samples.ToArray(), start, samples.Count - start);
+                return output;
+            }
+            finally
+            {
+                try { File.Delete(current); } catch { }
+                StartRollingCapture();
             }
         }
 

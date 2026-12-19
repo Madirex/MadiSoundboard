@@ -14,6 +14,7 @@ namespace MadiSoundboard
         private readonly Label status = new Label();
         private readonly TrimWaveControl waveform = new TrimWaveControl();
         private readonly Button record, stop, save;
+        public Func<string> LastMinute;
         public string ResultPath { get; private set; }
         private bool capturing;
 
@@ -21,8 +22,8 @@ namespace MadiSoundboard
         {
             outputPath = path;
             Text = "Grabar audio del PC";
-            ClientSize = new Size(540, 270);
-            MinimumSize = new Size(556, 309);
+            ClientSize = new Size(540, 306);
+            MinimumSize = new Size(556, 345);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = Color.FromArgb(25, 25, 38);
             ForeColor = Color.White;
@@ -33,11 +34,25 @@ namespace MadiSoundboard
             waveform.SetBounds(20, 54, 500, 118);
             waveform.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(waveform);
-            record = Button("● Grabar", 20, 195, StartCapture, true);
-            stop = Button("■ Detener", 155, 195, StopCapture, false);
-            save = Button("Editar grabación", 360, 195, SaveRecording, true);
+            record = Button("● Grabar", 20, 245, StartCapture, true);
+            stop = Button("■ Detener", 155, 245, StopCapture, false);
+            save = Button("Editar grabación", 360, 245, SaveRecording, true);
+            var recent = Button("Usar últimos 60 s", 20, 214, UseLastMinute, false);
+            recent.Width = 210;
             record.Enabled = true; stop.Enabled = false; save.Enabled = false;
             FormClosing += (sender, args) => Release();
+        }
+
+        private void UseLastMinute()
+        {
+            try
+            {
+                ResultPath = LastMinute == null ? null : LastMinute();
+                if (ResultPath == null) return;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception error) { status.Text = error.Message; }
         }
 
         private Button Button(string text, int x, int y, Action action, bool primary)

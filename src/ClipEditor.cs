@@ -222,7 +222,7 @@ namespace MadiSoundboard
         {
             if (editorScroll == null || originalTop.Count == 0) return;
             int bottom = originalTop.Max(item => item.Value + item.Key.Height + item.Key.Margin.Bottom);
-            editorScroll.Maximum = Math.Max(0, bottom + 42 - ClientSize.Height);
+            editorScroll.Maximum = Math.Max(0, bottom + Math.Max(96, ClientSize.Height / 2) - ClientSize.Height);
             editorScroll.Visible = editorScroll.Maximum > 0;
             SetEditorScroll(scrollOffset);
         }
