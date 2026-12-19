@@ -52,9 +52,6 @@ namespace MadiSoundboard
         private readonly CheckBox mute = new Switch();
         private readonly CheckBox startup = new Switch();
         private readonly Switch listen = new Switch();
-        private readonly Switch rollingCapture = new Switch();
-        private RollingAudioBuffer rollingBuffer;
-        private bool rollingEnabled;
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private bool exiting;
@@ -63,6 +60,7 @@ namespace MadiSoundboard
         private readonly Button refresh;
         private AudioEngine audio;
         private ClipEditor editor;
+        private RecordPanel recorder;
         private LoadingOverlay loading;
         private readonly Timer playbackTimer = new Timer { Interval = 30 };
         private readonly HashSet<Clip> triggered = new HashSet<Clip>();
@@ -230,10 +228,6 @@ namespace MadiSoundboard
             toolbar.Controls.Add(add);
             toolbar.Controls.Add(record);
             record.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            rollingCapture.SetBounds(20, 188, 315, 26);
-            rollingCapture.Text = "Guardar los últimos 60 segundos";
-            rollingCapture.Checked = false;
-            rollingCapture.CheckedChanged += (sender, args) => EnableRollingCapture(rollingCapture.Checked);
             groupsBar.SetBounds(23, 146, 964, 45);
             groupsBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             groupsBar.AutoScroll = false;
@@ -366,8 +360,7 @@ namespace MadiSoundboard
 
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
-            rollingEnabled = false;
-            StopRollingCapture();
+            CloseRecorder();
             if (streamDeck != null) streamDeck.Dispose();
             Disconnect();
             if (hotkeys != null) hotkeys.Dispose();
@@ -965,83 +958,35 @@ namespace MadiSoundboard
 
         private void RecordComputerAudio()
         {
-            string path = NewRecordingPath(RecordingFolder(), "Recording");
+            if (recorder != null) { CloseRecorder(); return; }
+            CloseEditor();
             try
             {
-                using (var dialog = new RecordDialog(path))
+                var panel = new RecordPanel(NewRecordingPath(RecordingFolder(), "Recording")) { Visible = false };
+                panel.Dismiss = CloseRecorder;
+                panel.Save = source =>
                 {
-                    dialog.LastMinute = SaveLastMinute;
-                    dialog.InstantState = () => rollingBuffer == null ? null : new InstantAudioState { DurationMs = rollingBuffer.DurationMs, Peaks = rollingBuffer.Peaks };
-                    dialog.Controls.Add(rollingCapture);
-                    try
-                    {
-                        if (dialog.ShowDialog(this) == DialogResult.OK) ImportRecording(dialog.ResultPath);
-                    }
-                    finally { dialog.Controls.Remove(rollingCapture); }
+                    Clip clip = library.Import(source, selectedGroupId);
+                    CloseRecorder();
+                    search.Clear();
+                    RefreshGrid(clip);
+                    Edit(clip, false);
+                    SetNotice("Grabación guardada.");
+                };
+                SuspendLayout();
+                try
+                {
+                    recorder = panel;
+                    PositionEditor();
+                    Controls.Add(panel);
+                    panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+                    panel.Visible = true;
+                    panel.BringToFront();
                 }
+                finally { ResumeLayout(true); }
             }
-            catch (Exception error) { SetNotice("No se pudo grabar el audio del PC: " + error.Message, true); }
+            catch (Exception error) { SetNotice("No se pudo abrir la grabadora: " + error.Message, true); }
         }
-
-        private void EnableRollingCapture(bool enabled)
-        {
-            rollingEnabled = enabled;
-            if (!enabled)
-            {
-                    StopRollingCapture();
-                SetNotice("La captura de los últimos 60 segundos está apagada.");
-                return;
-            }
-            try
-            {
-                StartRollingCapture();
-                SetNotice("Se están guardando temporalmente los últimos 60 segundos de audio del PC.");
-            }
-            catch (Exception error)
-            {
-                rollingCapture.Checked = false;
-                SetNotice("No se pudo activar la captura: " + error.Message, true);
-            }
-        }
-
-        private void StartRollingCapture()
-        {
-            rollingBuffer = new RollingAudioBuffer();
-            rollingBuffer.Failed += error =>
-            {
-                if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)(() =>
-                {
-                    rollingCapture.Checked = false;
-                    SetNotice("La captura se detuvo: " + error.Message, true);
-                }));
-            };
-            rollingBuffer.Start();
-        }
-
-        private void StopRollingCapture()
-        {
-            var previous = rollingBuffer;
-            rollingBuffer = null;
-            if (previous != null) previous.Dispose();
-        }
-
-        private string SaveLastMinute()
-        {
-            if (!rollingEnabled || rollingBuffer == null) throw new InvalidOperationException("Activa la captura de los últimos 60 segundos.");
-            string output = NewRecordingPath(RecordingFolder(), "InstantReplay");
-            rollingBuffer.Save(output);
-            return output;
-        }
-        private void ImportRecording(string source)
-        {
-            if (source == null || !File.Exists(source)) return;
-            Clip clip = library.Import(source, selectedGroupId);
-            search.Clear();
-            RefreshGrid(clip);
-            Edit(clip, false);
-            SetNotice("Grabación preparada. Recorta y guarda el sonido cuando quieras.");
-        }
-
         private void ImportFiles(string[] files)
         {
             if (files == null) return;
@@ -1156,14 +1101,15 @@ namespace MadiSoundboard
 
         private void PositionEditor()
         {
-            if (editor == null)
+            Control side = recorder != null ? (Control)recorder : editor;
+            if (side == null)
             {
                 viewport.Width = ClientSize.Width - viewport.Left - 13;
                 LayoutGrid();
                 return;
             }
-            editor.SetBounds(ClientSize.Width - 340, viewport.Top, 326, viewport.Height + 4);
-            viewport.Width = editor.Left - viewport.Left - 8;
+            side.SetBounds(ClientSize.Width - 340, viewport.Top, 326, viewport.Height + 4);
+            viewport.Width = side.Left - viewport.Left - 8;
             LayoutGrid();
         }
 
@@ -1176,8 +1122,17 @@ namespace MadiSoundboard
             PositionEditor();
         }
 
+        private void CloseRecorder()
+        {
+            var previous = recorder;
+            recorder = null;
+            if (previous != null) previous.Dispose();
+            PositionEditor();
+        }
+
         private void Edit(Clip clip, bool focusShortcut)
         {
+            if (recorder != null) CloseRecorder();
             if (editor == null || editor.Item != clip)
             {
                 var previous = editor;

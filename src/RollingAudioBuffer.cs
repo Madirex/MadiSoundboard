@@ -12,7 +12,7 @@ namespace MadiSoundboard
         private byte[] ring;
         private int write;
         private int length;
-        private long totalBytes;
+        private readonly int seconds;
         private WaveFormat format;
         private readonly Queue<float> peaks = new Queue<float>();
         public float[] Peaks { get { lock (gate) return peaks.ToArray(); } }
@@ -20,16 +20,17 @@ namespace MadiSoundboard
         public bool Running { get { return capture != null; } }
         public int DurationMs { get { lock (gate) return format == null ? 0 : (int)(1000L * length / format.AverageBytesPerSecond); } }
 
+        public RollingAudioBuffer(int seconds) { this.seconds = seconds; }
+
         public void Start()
         {
             if (capture != null) return;
             var input = new WasapiLoopbackCapture();
             format = input.WaveFormat;
-            int capacity = format.AverageBytesPerSecond * 60;
+            int capacity = format.AverageBytesPerSecond * seconds;
             capacity -= capacity % format.BlockAlign;
             ring = new byte[capacity];
             write = length = 0;
-            totalBytes = 0;
             input.DataAvailable += (sender, args) => Add(args.Buffer, args.BytesRecorded);
             input.RecordingStopped += (sender, args) => { if (args.Exception != null && Failed != null) Failed(args.Exception); };
             capture = input;
@@ -48,7 +49,6 @@ namespace MadiSoundboard
                 if (bytes > first) Buffer.BlockCopy(data, first, ring, 0, bytes - first);
                 write = (write + bytes) % ring.Length;
                 length = Math.Min(ring.Length, length + bytes);
-                totalBytes += bytes;
                 float peak = 0;
                 if (format.BitsPerSample == 32)
                     for (int i = 0; i + 4 <= bytes; i += 64)

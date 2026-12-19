@@ -30,11 +30,13 @@ Pulsa el campo de atajo, mantén pulsadas todas las teclas de la combinación y 
 
 Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban las teclas también. Si dos atajos comparten teclas, la combinación más larga tiene prioridad cuando se completa dentro de 140 ms. En el modo Pulsa para bucle, al soltar una de las teclas se detiene el sonido.
 
+## Grabar audio del PC
+
+Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** y luego **■ Detener**; podrás escuchar, volver al inicio, recortar en la forma de onda y pulsar **Guardar**. La opción **Grabar últimos 30 segundos** empieza desactivada. Si la marcas antes de grabar, la captura conserva solo los 30 segundos más recientes hasta que pulses **■ Detener**. La grabación normal no tiene ese límite.
+
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.12.0 o posterior y ábrelo.
-
-Para grabar audio del PC, pulsa **Grabar** en la barra superior. La ventana muestra el tiempo y la forma de onda mientras grabas. Puedes detener la toma, reproducirla, volver al inicio, recortarla y abrirla en el editor. **Guardar los últimos 60 segundos** conserva una ventana móvil del audio reciente en memoria: descarta lo anterior y empieza apagado cada vez que se abre Madi. Pulsa **Recuperar últimos 60 segundos** para preparar una copia y editarla sin detener la captura continua.
+1. Instala Madi Soundboard 0.13.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
 3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido. También puedes arrastrar **Carpeta de sonidos**, elegir una carpeta y pulsarla para navegar por sus sonidos y subcarpetas. La primera tecla permite volver y la última cambia de página si hay más elementos.
 
