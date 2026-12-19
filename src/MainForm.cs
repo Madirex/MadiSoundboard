@@ -52,6 +52,13 @@ namespace MadiSoundboard
         private readonly CheckBox mute = new Switch();
         private readonly CheckBox startup = new Switch();
         private readonly Switch listen = new Switch();
+        private readonly Switch rollingCapture = new Switch();
+        private readonly System.Windows.Forms.Timer rollingTimer = new System.Windows.Forms.Timer { Interval = 60000 };
+        private readonly object rollingLock = new object();
+        private NAudio.Wave.WasapiLoopbackCapture loopbackCapture;
+        private NAudio.Wave.WaveFileWriter rollingWriter;
+        private string rollingPath;
+        private bool rollingEnabled;
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private bool exiting;
@@ -224,9 +231,17 @@ namespace MadiSoundboard
             folder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             var stop = AddButton("■   Detener", 661, 13, 125, StopSounds);
             var add = AddButton("＋   Añadir sonido", 799, 13, 175, Import, true);
+            var record = AddButton("●   Grabar", 650, 13, 136, RecordComputerAudio, true);
             toolbar.Controls.Add(stop);
             toolbar.Controls.Add(add);
-            stop.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            toolbar.Controls.Add(record);
+            stop.Anchor = record.Anchor = add.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            rollingCapture.SetBounds(24, 268, 315, 26);
+            rollingCapture.Text = "Guardar los últimos 60 segundos";
+            rollingCapture.Checked = false;
+            Controls.Add(rollingCapture);
+            rollingCapture.CheckedChanged += (sender, args) => EnableRollingCapture(rollingCapture.Checked);
+            rollingTimer.Tick += (sender, args) => RotateRollingCapture();
             groupsBar.SetBounds(23, 146, 964, 45);
             groupsBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             groupsBar.AutoScroll = false;
@@ -359,6 +374,10 @@ namespace MadiSoundboard
 
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
+            rollingEnabled = false;
+            rollingTimer.Stop();
+            StopRollingCapture();
+            rollingTimer.Dispose();
             if (streamDeck != null) streamDeck.Dispose();
             Disconnect();
             if (hotkeys != null) hotkeys.Dispose();
@@ -935,10 +954,154 @@ namespace MadiSoundboard
         {
             using (var dialog = new OpenFileDialog { Filter = "Audio local (*.wav;*.mp3)|*.wav;*.mp3", Multiselect = true })
             {
+                dialog.Title = "Añadir sonidos · puedes grabar desde aquí";
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                     return;
                 ImportFiles(dialog.FileNames);
             }
+        }
+
+        private string RecordingFolder()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "MadiSoundboard", "Recordings");
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        private static string NewRecordingPath(string folder, string prefix)
+        {
+            return Path.Combine(folder, prefix + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N") + ".wav");
+        }
+
+        private void RecordComputerAudio()
+        {
+            string path = NewRecordingPath(RecordingFolder(), "Recording");
+            try
+            {
+                using (var dialog = new RecordDialog(path))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    ImportRecording(dialog.ResultPath);
+                }
+            }
+            catch (Exception error) { SetNotice("No se pudo grabar el audio del PC: " + error.Message, true); }
+        }
+
+        private void EnableRollingCapture(bool enabled)
+        {
+            rollingEnabled = enabled;
+            if (!enabled)
+            {
+                rollingTimer.Stop();
+                StopRollingCapture();
+                SetNotice("La captura de los últimos 60 segundos está apagada.");
+                return;
+            }
+            try
+            {
+                StartRollingCapture();
+                rollingTimer.Start();
+                SetNotice("Se están guardando temporalmente los últimos 60 segundos de audio del PC.");
+            }
+            catch (Exception error)
+            {
+                rollingCapture.Checked = false;
+                SetNotice("No se pudo activar la captura: " + error.Message, true);
+            }
+        }
+
+        private void StartRollingCapture()
+        {
+            rollingPath = NewRecordingPath(RecordingFolder(), "Buffer");
+            loopbackCapture = new NAudio.Wave.WasapiLoopbackCapture();
+            rollingWriter = new NAudio.Wave.WaveFileWriter(rollingPath, loopbackCapture.WaveFormat);
+            loopbackCapture.DataAvailable += (sender, args) =>
+            {
+                lock (rollingLock)
+                    if (rollingWriter != null) rollingWriter.Write(args.Buffer, 0, args.BytesRecorded);
+            };
+            loopbackCapture.RecordingStopped += (sender, args) =>
+            {
+                lock (rollingLock)
+                {
+                    if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
+                }
+                if (args.Exception != null && !IsDisposed && IsHandleCreated)
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (!rollingEnabled) return;
+                        rollingCapture.Checked = false;
+                        SetNotice("La captura del último minuto se detuvo: " + args.Exception.Message, true);
+                    }));
+            };
+            loopbackCapture.StartRecording();
+        }
+
+        private void StopRollingCapture()
+        {
+            var capture = loopbackCapture;
+            loopbackCapture = null;
+            if (capture != null)
+            {
+                try { capture.StopRecording(); } catch { }
+                capture.Dispose();
+            }
+            lock (rollingLock)
+            {
+                if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
+            }
+            if (rollingPath != null) { try { File.Delete(rollingPath); } catch { } rollingPath = null; }
+        }
+
+        private void RotateRollingCapture()
+        {
+            if (!rollingEnabled || loopbackCapture == null) return;
+            try
+            {
+                string completed = rollingPath;
+                loopbackCapture.StopRecording();
+                loopbackCapture.Dispose();
+                loopbackCapture = null;
+                lock (rollingLock)
+                {
+                    if (rollingWriter != null) { rollingWriter.Dispose(); rollingWriter = null; }
+                }
+                TrimRecordingTail(completed, 60000);
+                StartRollingCapture();
+                try { File.Delete(completed); } catch { }
+            }
+            catch (Exception error)
+            {
+                rollingCapture.Checked = false;
+                SetNotice("No se pudo actualizar la captura circular: " + error.Message, true);
+            }
+        }
+
+        private static void TrimRecordingTail(string path, int maximumMs)
+        {
+            string temp = path + ".tail.wav";
+            using (var reader = new NAudio.Wave.AudioFileReader(path))
+            using (var writer = new NAudio.Wave.WaveFileWriter(temp, reader.WaveFormat))
+            {
+                long totalSamples = (long)(reader.TotalTime.TotalSeconds * reader.WaveFormat.SampleRate);
+                long startSample = Math.Max(0, totalSamples - (long)maximumMs * reader.WaveFormat.SampleRate / 1000);
+                reader.Position = startSample * reader.WaveFormat.BlockAlign;
+                var buffer = new float[8192];
+                int read;
+                while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) writer.WriteSamples(buffer, 0, read);
+            }
+            File.Delete(path);
+            File.Move(temp, path);
+        }
+
+        private void ImportRecording(string source)
+        {
+            if (source == null || !File.Exists(source)) return;
+            Clip clip = library.Import(source, selectedGroupId);
+            search.Clear();
+            RefreshGrid(clip);
+            Edit(clip, false);
+            SetNotice("Grabación preparada. Recorta y guarda el sonido cuando quieras.");
         }
 
         private void ImportFiles(string[] files)
