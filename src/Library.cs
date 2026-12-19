@@ -110,14 +110,14 @@ namespace MadiSoundboard
             bool changed = false;
             foreach (var group in Settings.Groups)
             {
-                string icon = Path.Combine(GroupFolder(group), "__group_icon.jpg");
+                string icon = GroupIconPath(group);
                 if (File.Exists(icon)) group.Icon = File.ReadAllBytes(icon);
             }
             foreach (var clip in Settings.Clips)
             {
                 if (string.IsNullOrEmpty(clip.Id)) { clip.Id = Guid.NewGuid().ToString("N"); changed = true; }
                 if (clip.HotkeyKeys == null) { clip.HotkeyKeys = Hotkeys.KeysFor(clip); changed = true; }
-                string cover = Path.ChangeExtension(PathFor(clip), ".jpg");
+                string cover = CoverPathFor(clip);
                 if (File.Exists(cover))
                     clip.Cover = File.ReadAllBytes(cover);
             }
@@ -150,7 +150,7 @@ namespace MadiSoundboard
                     File.Copy(source, target);
                     if (clip.LegacyCover != null)
                     {
-                        File.WriteAllBytes(Path.ChangeExtension(target, ".jpg"), clip.LegacyCover);
+                        File.WriteAllBytes(Path.ChangeExtension(target, ".png"), PngBytes(clip.LegacyCover));
                         clip.LegacyCover = null;
                     }
                 }
@@ -197,6 +197,23 @@ namespace MadiSoundboard
         public string PathFor(Clip clip)
         {
             return AudioPath(FolderFor(clip.GroupId), clip.FileName);
+        }
+
+        public string CoverPathFor(Clip clip)
+        {
+            return ExistingImagePath(PathFor(clip));
+        }
+
+        private static string ExistingImagePath(string audioPath)
+        {
+            string png = Path.ChangeExtension(audioPath, ".png");
+            return File.Exists(png) ? png : Path.ChangeExtension(audioPath, ".jpg");
+        }
+
+        private string GroupIconPath(SoundGroup group)
+        {
+            string png = Path.Combine(GroupFolder(group), "__group_icon.png");
+            return File.Exists(png) ? png : Path.Combine(GroupFolder(group), "__group_icon.jpg");
         }
 
         public string FolderFor(string groupId)
@@ -260,24 +277,39 @@ namespace MadiSoundboard
 
         public void SetGroupIcon(SoundGroup group, byte[] icon)
         {
-            string path = Path.Combine(GroupFolder(group), "__group_icon.jpg");
-            if (icon == null) File.Delete(path);
-            else WriteImage(path, icon);
-            group.Icon = icon;
+            string png = Path.Combine(GroupFolder(group), "__group_icon.png");
+            string jpg = Path.Combine(GroupFolder(group), "__group_icon.jpg");
+            byte[] normalized = icon == null ? null : PngBytes(icon);
+            if (normalized == null) File.Delete(png);
+            else WriteImage(png, normalized);
+            File.Delete(jpg);
+            group.Icon = normalized;
         }
 
         public static byte[] ImageBytes(string path)
         {
-            using (var original = Image.FromFile(path))
-            using (var square = new Bitmap(300, 300))
+            return PngBytes(File.ReadAllBytes(path));
+        }
+
+        private static byte[] PngBytes(byte[] source)
+        {
+            using (var stream = new MemoryStream(source))
+            using (var original = Image.FromStream(stream))
+                return original.RawFormat.Guid == ImageFormat.Png.Guid ? source : PngBytes(original);
+        }
+
+        private static byte[] PngBytes(Image original)
+        {
+            using (var square = new Bitmap(300, 300, PixelFormat.Format32bppArgb))
             using (var graphics = Graphics.FromImage(square))
             using (var stream = new MemoryStream())
             {
                 int side = Math.Min(original.Width, original.Height);
                 graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.Clear(Color.Transparent);
                 graphics.DrawImage(original, new Rectangle(0, 0, 300, 300),
                     (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
-                square.Save(stream, ImageFormat.Jpeg);
+                square.Save(stream, ImageFormat.Png);
                 return stream.ToArray();
             }
         }
@@ -301,7 +333,7 @@ namespace MadiSoundboard
                 if (string.Equals(candidate + extension, current, StringComparison.OrdinalIgnoreCase))
                     return current;
                 string path = Path.Combine(folder, candidate);
-                if (!File.Exists(path + ".wav") && !File.Exists(path + ".mp3") && !File.Exists(path + ".jpg"))
+                if (!File.Exists(path + ".wav") && !File.Exists(path + ".mp3") && !File.Exists(path + ".jpg") && !File.Exists(path + ".png"))
                     return candidate + extension;
             }
         }
@@ -315,12 +347,13 @@ namespace MadiSoundboard
             string targetName = clip.Name == previousName && current != null ? original :
                 AvailableName(folder, clip.Name, Path.GetExtension(original), current);
             string target = AudioPath(FolderFor(clip.GroupId), targetName);
-            string oldImage = Path.ChangeExtension(source, ".jpg");
-            string image = Path.ChangeExtension(target, ".jpg");
+            string oldImage = ExistingImagePath(source);
+            string image = Path.ChangeExtension(target, ".png");
             bool renamed = !string.Equals(source, target, StringComparison.OrdinalIgnoreCase);
             bool writeCover = clip.Cover != null && (renamed || previousCover != clip.Cover);
             bool copied = false;
             bool written = false;
+            byte[] previousImage = writeCover && File.Exists(image) ? File.ReadAllBytes(image) : null;
             try
             {
                 if (renamed)
@@ -330,7 +363,7 @@ namespace MadiSoundboard
                 }
                 if (writeCover)
                 {
-                    WriteImage(image, clip.Cover);
+                    WriteImage(image, PngBytes(clip.Cover));
                     written = true;
                 }
                 clip.FileName = targetName;
@@ -342,14 +375,14 @@ namespace MadiSoundboard
                 if (copied) File.Delete(target);
                 if (written)
                 {
-                    if (!renamed && previousCover != null) WriteImage(image, previousCover);
+                    if (previousImage != null) WriteImage(image, previousImage);
                     else File.Delete(image);
                 }
                 throw;
             }
 
             if (renamed) DeleteUnused(source);
-            if (renamed || (previousCover != null && clip.Cover == null)) DeleteUnused(oldImage);
+            if (renamed || (previousCover != null && clip.Cover == null) || (writeCover && oldImage != image)) DeleteUnused(oldImage);
         }
 
         private static void DeleteUnused(string path)
@@ -372,7 +405,7 @@ namespace MadiSoundboard
             finally { File.Delete(temp); }
         }
 
-        public Clip Import(string source, string groupId = null)
+        public Clip Import(string source, string groupId = null, string name = null, byte[] cover = null)
         {
             var extension = Path.GetExtension(source).ToLowerInvariant();
             if (!IsAudio(extension))
@@ -381,8 +414,8 @@ namespace MadiSoundboard
             var clip = new Clip
             {
                 GroupId = groupId,
-                FileName = AvailableName(FolderFor(groupId), Path.GetFileNameWithoutExtension(source), extension, null),
-                Name = Path.GetFileNameWithoutExtension(source),
+                FileName = AvailableName(FolderFor(groupId), name ?? Path.GetFileNameWithoutExtension(source), extension, null),
+                Name = name ?? Path.GetFileNameWithoutExtension(source),
                 Id = Guid.NewGuid().ToString("N"),
                 HotkeyKeys = new int[0],
                 Volume = 100
@@ -398,14 +431,19 @@ namespace MadiSoundboard
                     input.CopyTo(output);
                 }
                 AudioEngine.ValidateClip(destination);
-                string coverSource = new[] { ".jpg", ".jpeg", ".png", ".webp" }
+                if (cover != null)
+                {
+                    clip.Cover = PngBytes(cover);
+                    WriteImage(Path.ChangeExtension(destination, ".png"), clip.Cover);
+                }
+                string coverSource = new[] { ".png", ".jpg", ".jpeg", ".webp" }
                     .Select(ext => Path.ChangeExtension(source, ext)).FirstOrDefault(File.Exists);
-                if (coverSource != null)
+                if (cover == null && coverSource != null)
                 {
                     try
                     {
                         clip.Cover = ImageBytes(coverSource);
-                        WriteImage(Path.ChangeExtension(destination, ".jpg"), clip.Cover);
+                        WriteImage(Path.ChangeExtension(destination, ".png"), clip.Cover);
                     }
                     catch (Exception) { clip.Cover = null; }
                 }
@@ -416,7 +454,7 @@ namespace MadiSoundboard
             {
                 Settings.Clips.Remove(clip);
                 if (created) File.Delete(destination);
-                File.Delete(Path.ChangeExtension(destination, ".jpg"));
+                File.Delete(Path.ChangeExtension(destination, ".png"));
                 throw;
             }
             return clip;
@@ -437,6 +475,7 @@ namespace MadiSoundboard
                 throw;
             }
             File.Delete(path);
+            File.Delete(Path.ChangeExtension(path, ".png"));
             File.Delete(Path.ChangeExtension(path, ".jpg"));
         }
 

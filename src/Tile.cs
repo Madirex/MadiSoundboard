@@ -132,7 +132,10 @@ namespace MadiSoundboard
                 var state = g.Save();
                 g.SetClip(shape);
                 if (cover != null)
-                    g.DrawImage(cover, bounds);
+                {
+                    int side = Math.Min(cover.Width, cover.Height);
+                    g.DrawImage(cover, bounds, new Rectangle((cover.Width - side) / 2, (cover.Height - side) / 2, side, side), GraphicsUnit.Pixel);
+                }
                 else
                 {
                     using (var gradient = new LinearGradientBrush(bounds, ControlPaint.Light(tint, .36f), ControlPaint.Dark(tint, .42f), 55f))
@@ -272,7 +275,11 @@ namespace MadiSoundboard
                 using (var brush = new SolidBrush(fill)) g.FillPath(brush, shape);
                 var state = g.Save();
                 g.SetClip(shape);
-                if (icon != null) g.DrawImage(icon, bounds);
+                if (icon != null)
+                {
+                    int side = Math.Min(icon.Width, icon.Height);
+                    g.DrawImage(icon, bounds, new Rectangle((icon.Width - side) / 2, (icon.Height - side) / 2, side, side), GraphicsUnit.Pixel);
+                }
                 else if (back)
                 {
                     using (var pen = new Pen(Color.White, 7) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })

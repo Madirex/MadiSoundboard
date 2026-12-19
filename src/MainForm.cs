@@ -868,7 +868,7 @@ namespace MadiSoundboard
             {
                 var sounds = Settings.Clips.Select(clip => new DeckSound {
                     id = clip.Id, name = clip.Name,
-                    cover = clip.Cover == null ? null : Path.ChangeExtension(library.PathFor(clip), ".jpg"),
+                    cover = clip.Cover == null ? null : library.CoverPathFor(clip),
                     groupId = clip.GroupId
                 }).ToArray();
                 if (request == "list") return Json(sounds);
@@ -964,9 +964,9 @@ namespace MadiSoundboard
             {
                 var panel = new RecordPanel(NewRecordingPath(RecordingFolder(), "Recording")) { Visible = false };
                 panel.Dismiss = CloseRecorder;
-                panel.Save = source =>
+                panel.Save = (source, name, cover) =>
                 {
-                    Clip clip = library.Import(source, selectedGroupId);
+                    Clip clip = library.Import(source, selectedGroupId, name, cover);
                     CloseRecorder();
                     search.Clear();
                     RefreshGrid(clip);
@@ -1020,7 +1020,7 @@ namespace MadiSoundboard
         private SoundGroup ImportDirectory(string folder, string parentId, ref Clip last, ref int imported, List<string> errors)
         {
             var group = library.CreateGroup(Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)), parentId);
-            string icon = new[] { "folder.jpg", "cover.jpg", "icon.png", "icon.jpg", "group.jpg" }
+            string icon = new[] { "folder.png", "cover.png", "icon.png", "group.png", "folder.jpg", "cover.jpg", "icon.jpg", "group.jpg" }
                 .Select(name => Path.Combine(folder, name)).FirstOrDefault(File.Exists);
             if (icon != null)
                 try { library.SetGroupIcon(group, Library.ImageBytes(icon)); }

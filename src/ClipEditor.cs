@@ -303,18 +303,7 @@ namespace MadiSoundboard
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    using (var original = Image.FromFile(dialog.FileName))
-                    using (var square = new Bitmap(300, 300))
-                    using (var graphics = Graphics.FromImage(square))
-                    using (var stream = new MemoryStream())
-                    {
-                        int side = Math.Min(original.Width, original.Height);
-                        graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                        graphics.DrawImage(original, new Rectangle(0, 0, 300, 300),
-                            (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
-                        square.Save(stream, ImageFormat.Jpeg);
-                        Cover = stream.ToArray();
-                    }
+                    Cover = Library.ImageBytes(dialog.FileName);
                     ShowCover();
                     TrySave();
                 }

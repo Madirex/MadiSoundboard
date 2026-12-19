@@ -32,15 +32,17 @@ Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban la
 
 ## Grabar audio del PC
 
-Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** para una toma sin límite o **● Grabar últimos 30 segundos** para empezar una captura que descarta en tiempo real todo el audio anterior a esos 30 segundos. No se guarda en disco mientras está activa. Pulsa **■ Detener** cuando quieras; entonces podrás reproducir o pausar, volver al inicio, recortar en la forma de onda y pulsar **Guardar**.
+Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** para una toma sin límite o **● Grabar últimos 30 segundos** para empezar una captura que descarta en tiempo real todo el audio anterior a esos 30 segundos. El contador de este modo llega hasta 00:30. No se guarda en disco mientras está activa. Pulsa **■ Detener** cuando quieras; entonces podrás reproducir o pausar, volver al inicio, recortar, elegir un nombre y una miniatura y pulsar **Guardar sonido**.
+
+Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Las portadas JPG de versiones anteriores siguen siendo compatibles; para recuperar una transparencia perdida, vuelve a elegir el PNG original.
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.13.1 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.14.0 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
 3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido. También puedes arrastrar **Carpeta de sonidos**, elegir una carpeta y pulsarla para navegar por sus sonidos y subcarpetas. La primera tecla permite volver y la última cambia de página si hay más elementos.
 
-El texto de las teclas usa las opciones normales de Stream Deck; Madi solo envía la miniatura y el nombre del sonido. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.jpg`, `cover.jpg` o `icon.png` se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
+El texto de las teclas usa las opciones normales de Stream Deck; Madi solo envía la miniatura y el nombre del sonido. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.png`, `cover.png`, `icon.png` o sus variantes JPG se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
 
 Las carpetas de Madi se pueden abrir y anidar. La primera tarjeta dentro de una carpeta permite volver. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
 
@@ -70,7 +72,7 @@ En **Audio** puedes ajustar la reducción de ruido de tu voz. Si la aplicación 
 
 Descomprime **MadiSoundboard-Portable-x64.zip** y abre **MadiSoundboard.exe**. Puedes usar los auriculares desde el primer momento. La mezcla de voz y sonidos estará disponible si Windows ya tiene activado el micrófono incluido en el instalador.
 
-Pulsa **Ver perfil** para abrir `%LOCALAPPDATA%\MadiSoundboard\Profiles\Default`. La carpeta contiene `profile.json` con los títulos, grupos, atajos y ajustes. Los sonidos sin grupo están en la raíz; las carpetas anidadas mantienen la misma estructura en disco. Por ejemplo, `Memes/Rajoy/Aplausos.mp3` y `Memes/Rajoy/Aplausos.jpg`, junto a `Memes/Rajoy/__group_icon.jpg` si tiene icono. Las imágenes se guardan como JPEG de 300 × 300 píxeles. Al cambiar el título desde la app se actualizan ambos nombres. Los duplicados llevan un sufijo como `(2)`.
+Pulsa **Ver perfil** para abrir `%LOCALAPPDATA%\MadiSoundboard\Profiles\Default`. La carpeta contiene `profile.json` con los títulos, grupos, atajos y ajustes. Los sonidos sin grupo están en la raíz; las carpetas anidadas mantienen la misma estructura en disco. Por ejemplo, `Memes/Rajoy/Aplausos.mp3` y `Memes/Rajoy/Aplausos.png`, junto a `Memes/Rajoy/__group_icon.png` si tiene icono. Los PNG importados se conservan sin convertirlos a JPEG. Al cambiar el título desde la app se actualizan ambos nombres. Los duplicados llevan un sufijo como `(2)`.
 
 Para hacer una copia de seguridad, cierra la aplicación y copia la carpeta **Default** completa a otra ubicación. Para restaurarla, guarda primero una copia del perfil actual y coloca la carpeta recuperada en esa misma ruta con la app cerrada. La primera actualización desde el formato anterior conserva los originales en `%LOCALAPPDATA%\MadiSoundboard\Backups\Legacy`.
 
