@@ -32,11 +32,11 @@ Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban la
 
 ## Grabar audio del PC
 
-Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** y luego **■ Detener**; podrás escuchar, volver al inicio, recortar en la forma de onda y pulsar **Guardar**. La opción **Grabar últimos 30 segundos** empieza desactivada. Si la marcas antes de grabar, la captura conserva solo los 30 segundos más recientes hasta que pulses **■ Detener**. La grabación normal no tiene ese límite.
+Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** para una toma sin límite o **● Grabar últimos 30 segundos** para empezar una captura que descarta en tiempo real todo el audio anterior a esos 30 segundos. No se guarda en disco mientras está activa. Pulsa **■ Detener** cuando quieras; entonces podrás reproducir o pausar, volver al inicio, recortar en la forma de onda y pulsar **Guardar**.
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.13.0 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.13.1 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
 3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido. También puedes arrastrar **Carpeta de sonidos**, elegir una carpeta y pulsarla para navegar por sus sonidos y subcarpetas. La primera tecla permite volver y la última cambia de página si hay más elementos.
 

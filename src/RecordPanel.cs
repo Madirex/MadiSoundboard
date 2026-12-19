@@ -12,7 +12,7 @@ namespace MadiSoundboard
         private readonly string path;
         private readonly Label status = new Label();
         private readonly Label time = new Label();
-        private readonly Switch thirtySeconds = new Switch();
+        private readonly Button thirtySeconds;
         private readonly TrimWaveControl waveform = new TrimWaveControl();
         private readonly Button record, stop, play, restart, save;
         private readonly Timer timer = new Timer { Interval = 100 };
@@ -25,6 +25,7 @@ namespace MadiSoundboard
         private AudioFileReader playbackFile;
         private DateTime started;
         private bool capturing;
+        private bool limitedCapture;
         private bool hasTake;
         private bool disposing;
         public Action Dismiss;
@@ -44,11 +45,8 @@ namespace MadiSoundboard
             Controls.Add(status);
             AddButton("✕", 274, 7, 34, 30, () => { if (Dismiss != null) Dismiss(); }, false);
 
-            thirtySeconds.SetBounds(16, 42, 295, 28);
-            thirtySeconds.Text = "Grabar últimos 30 segundos";
-            thirtySeconds.Checked = false;
-            Controls.Add(thirtySeconds);
-            var hint = new Label { Text = "Al detener, conserva hasta 30 s de audio.", Bounds = new Rectangle(16, 72, 293, 19), ForeColor = Color.FromArgb(178, 181, 202), Font = new Font("Segoe UI", 8.5f) };
+            thirtySeconds = AddButton("● Grabar últimos 30 segundos", 16, 42, 293, 30, () => Start(true), false);
+            var hint = new Label { Text = "Descarta el audio anterior en tiempo real.", Bounds = new Rectangle(16, 76, 293, 19), ForeColor = Color.FromArgb(178, 181, 202), Font = new Font("Segoe UI", 8.5f) };
             Controls.Add(hint);
             time.SetBounds(16, 94, 293, 27);
             time.Text = "00:00";
@@ -59,9 +57,9 @@ namespace MadiSoundboard
             waveform.SeekRequested += ms => { if (playbackFile != null) playbackFile.CurrentTime = TimeSpan.FromMilliseconds(ms); };
             Controls.Add(waveform);
             restart = AddButton("|◀ Inicio", 16, 217, 87, 36, Restart, false);
-            play = AddButton("▶ Escuchar", 110, 217, 99, 36, Play, false);
+            play = AddButton("▶ Reproducir", 110, 217, 99, 36, Play, false);
             stop = AddButton("■ Detener", 216, 217, 93, 36, Stop, false);
-            record = AddButton("● Grabar", 16, 261, 138, 39, Start, true);
+            record = AddButton("● Grabar", 16, 261, 138, 39, () => Start(false), true);
             save = AddButton("Guardar", 164, 261, 145, 39, SaveRecording, true);
             play.Enabled = restart.Enabled = stop.Enabled = save.Enabled = false;
             timer.Tick += (sender, args) => UpdateDisplay();
@@ -83,10 +81,10 @@ namespace MadiSoundboard
             if (capturing)
             {
                 int elapsed = (int)(DateTime.UtcNow - started).TotalMilliseconds;
-                int ms = thirtySeconds.Checked && rolling != null ? rolling.DurationMs : elapsed;
+                int ms = limitedCapture && rolling != null ? rolling.DurationMs : elapsed;
                 time.Text = TimeSpan.FromMilliseconds(elapsed).ToString(@"mm\:ss");
                 float[] peaks;
-                if (thirtySeconds.Checked && rolling != null) peaks = rolling.Peaks;
+                if (limitedCapture && rolling != null) peaks = rolling.Peaks;
                 else lock (gate) peaks = livePeaks.ToArray();
                 waveform.SetLivePeaks(peaks, ms);
             }
@@ -96,9 +94,10 @@ namespace MadiSoundboard
                 int end = waveform.DurationMs - waveform.TrimEndMs;
                 if (waveform.PositionMs >= end) StopPlayback();
             }
+            else if (playback != null && playback.PlaybackState == PlaybackState.Stopped) StopPlayback();
         }
 
-        private void Start()
+        private void Start(bool limited)
         {
             try
             {
@@ -107,7 +106,7 @@ namespace MadiSoundboard
                 lock (gate) livePeaks.Clear();
                 hasTake = false;
                 waveform.TrimStartMs = waveform.TrimEndMs = 0;
-                if (thirtySeconds.Checked)
+                if (limited)
                 {
                     rolling = new RollingAudioBuffer(30);
                     rolling.Failed += error => { if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)(() => { Stop(); status.Text = error.Message; })); };
@@ -140,12 +139,13 @@ namespace MadiSoundboard
                     input.StartRecording();
                 }
                 capturing = true;
+                limitedCapture = limited;
                 started = DateTime.UtcNow;
                 record.Enabled = false;
                 thirtySeconds.Enabled = false;
                 stop.Enabled = true;
                 save.Enabled = play.Enabled = restart.Enabled = false;
-                status.Text = "Grabando audio del PC…";
+                status.Text = limited ? "Capturando últimos 30 s…" : "Grabando audio del PC…";
             }
             catch (Exception error) { ReleaseCapture(); status.Text = "No se pudo grabar: " + error.Message; }
         }
@@ -157,6 +157,7 @@ namespace MadiSoundboard
             {
                 if (rolling != null)
                 {
+                    rolling.Stop();
                     rolling.Save(path);
                     rolling.Dispose(); rolling = null;
                 }
@@ -193,6 +194,18 @@ namespace MadiSoundboard
             if (!hasTake || capturing) return;
             try
             {
+                if (playback != null && playback.PlaybackState == PlaybackState.Playing)
+                {
+                    playback.Pause();
+                    play.Text = "▶ Reproducir";
+                    return;
+                }
+                if (playback != null && playback.PlaybackState == PlaybackState.Paused)
+                {
+                    playback.Play();
+                    play.Text = "Ⅱ Pausa";
+                    return;
+                }
                 int from = waveform.PositionMs;
                 int end = waveform.DurationMs - waveform.TrimEndMs;
                 if (from < waveform.TrimStartMs || from >= end) from = waveform.TrimStartMs;
@@ -202,6 +215,7 @@ namespace MadiSoundboard
                 playback = new WaveOutEvent();
                 playback.Init(playbackFile);
                 playback.Play();
+                play.Text = "Ⅱ Pausa";
             }
             catch (Exception error) { StopPlayback(); status.Text = error.Message; }
         }
@@ -210,6 +224,7 @@ namespace MadiSoundboard
         {
             if (playback != null) { playback.Stop(); playback.Dispose(); playback = null; }
             if (playbackFile != null) { playbackFile.Dispose(); playbackFile = null; }
+            if (!IsDisposed) play.Text = "▶ Reproducir";
         }
 
         private void SaveRecording()

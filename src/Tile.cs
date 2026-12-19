@@ -67,7 +67,7 @@ namespace MadiSoundboard
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.PushButton;
-            AccessibleName = item == null ? "AÃ±adir sonido" : item.Name;
+            AccessibleName = item == null ? "Añadir sonido" : item.Name;
             clip = item;
             shortcut = key;
             play = onPlay;
@@ -126,7 +126,7 @@ namespace MadiSoundboard
                         g.DrawLine(pen, 58, 69, 90, 69);
                         g.DrawLine(pen, 74, 53, 74, 85);
                     }
-                    Caption(g, "AÃ±adir sonido", nameFont, Color.White, 142);
+                    Caption(g, "Añadir sonido", nameFont, Color.White, 142);
                     return;
                 }
                 var state = g.Save();

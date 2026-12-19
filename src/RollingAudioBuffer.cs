@@ -82,10 +82,15 @@ namespace MadiSoundboard
             using (var writer = new WaveFileWriter(path, wave)) writer.Write(data, 0, data.Length);
         }
 
-        public void Dispose()
+        public void Stop()
         {
             var input = capture; capture = null;
             if (input != null) { try { input.StopRecording(); } catch { } input.Dispose(); }
+        }
+
+        public void Dispose()
+        {
+            Stop();
             lock (gate) { ring = null; length = 0; peaks.Clear(); }
         }
     }
