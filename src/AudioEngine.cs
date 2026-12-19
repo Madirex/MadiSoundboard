@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Linq;
@@ -193,23 +193,29 @@ namespace MadiSoundboard
             {
                 bool dual = HasVirtualMic;
                 PlayingClip[] pair;
-                if (cached != null && clip == cachedItem)
+                bool hasEffects = clip.TrimStartMs > 0 || clip.TrimEndMs > 0 || clip.Pitch != 0 || (clip.Speed != 100 && clip.Speed > 0);
+                if (cached != null && clip == cachedItem && !hasEffects)
                 {
-                    pair = dual ? new[] { cached.Restart(clip.Volume), cached.Restart(clip.Volume) }
-                                : new[] { cached.Restart(clip.Volume) };
+                    pair = dual ? new[] { cached.Restart(clip), cached.Restart(clip) }
+                                : new[] { cached.Restart(clip) };
                 }
                 else
-                    pair = await Task.Run(() => PlayingClip.Prepare(path, clip.Volume, dual));
+                    pair = await Task.Run(() => PlayingClip.Prepare(path, clip, dual));
 
                 if (!pending.Contains(playback))
                 {
                     foreach (var reader in pair) reader.Dispose();
                     return;
                 }
-                if (pair[0].IsBuffered)
+                if (pair[0].IsBuffered && !hasEffects)
                 {
                     cached = pair[0].Restart(100);
                     cachedItem = clip;
+                }
+                else if (hasEffects)
+                {
+                    cached = null;
+                    cachedItem = null;
                 }
                 if (dual) broadcast.Add(pair[1], playback);
                 monitor.Add(pair[0], playback);
@@ -222,7 +228,8 @@ namespace MadiSoundboard
 
         public static void ValidateClip(string path)
         {
-            using (var clip = new PlayingClip(path, 100))
+            var dummy = new Clip { Volume = 100, Speed = 100 };
+            using (var clip = new PlayingClip(path, dummy))
             {
                 var sample = new float[1024];
                 if (clip.Read(sample, sample.Length) == 0)
@@ -299,13 +306,13 @@ namespace MadiSoundboard
         public Playback Playback;
         public readonly float Level;
 
-        public PlayingClip(string path, int volume)
+        public PlayingClip(string path, Clip clip)
         {
             reader = new AudioFileReader(path);
             try
             {
-                source = AudioMix.ConvertClip(reader);
-                Level = Math.Min(volume, 100) / 100f;
+                source = BuildSource(reader, clip);
+                Level = Math.Min(clip.Volume, 100) / 100f;
             }
             catch
             {
@@ -314,14 +321,47 @@ namespace MadiSoundboard
             }
         }
 
+        public static ISampleProvider BuildSource(AudioFileReader reader, Clip clip)
+        {
+            ISampleProvider s = reader;
+            int startMs = Math.Max(0, clip.TrimStartMs);
+            int endMs = Math.Max(0, clip.TrimEndMs);
+            if (startMs > 0 || endMs > 0)
+            {
+                var offset = new OffsetSampleProvider(s);
+                if (startMs > 0) offset.SkipOver = TimeSpan.FromMilliseconds(startMs);
+                if (endMs > 0)
+                {
+                    var total = reader.TotalTime - TimeSpan.FromMilliseconds(startMs) - TimeSpan.FromMilliseconds(endMs);
+                    if (total < TimeSpan.Zero) total = TimeSpan.Zero;
+                    offset.Take = total;
+                }
+                s = offset;
+            }
+            s = AudioMix.ConvertClip(s);
+            if (clip.Pitch != 0)
+            {
+                var pitch = new SmbPitchShiftingSampleProvider(s);
+                pitch.PitchFactor = (float)Math.Pow(2.0, clip.Pitch / 12.0);
+                s = pitch;
+            }
+            return s;
+        }
+
         private readonly float[] samples;
         private readonly int length;
         public bool IsBuffered { get { return samples != null; } }
+
+        public PlayingClip Restart(Clip clip)
+        {
+            return new PlayingClip(samples, length, Math.Min(clip.Volume, 100) / 100f);
+        }
 
         public PlayingClip Restart(int volume)
         {
             return new PlayingClip(samples, length, Math.Min(volume, 100) / 100f);
         }
+
         private int position;
 
         private PlayingClip(float[] data, int count, float level)
@@ -331,16 +371,16 @@ namespace MadiSoundboard
             Level = level;
         }
 
-        public static PlayingClip[] Prepare(string path, int volume, bool dual)
+        public static PlayingClip[] Prepare(string path, Clip clip, bool dual)
         {
-            // Share decoded stereo samples between two independently clocked devices.
-            const int limit = AudioMix.SampleRate * 2 * 90;
-            var first = new PlayingClip(path, volume);
+            const int limit = AudioMix.SampleRate * 2 * 120;
+            var first = new PlayingClip(path, clip);
             try
             {
-                if (first.reader.TotalTime.TotalSeconds <= 90)
+                bool hasEffects = clip.TrimStartMs > 0 || clip.TrimEndMs > 0 || clip.Pitch != 0 || (clip.Speed != 100 && clip.Speed > 0);
+                if (hasEffects || first.reader.TotalTime.TotalSeconds <= 90)
                 {
-                    int estimate = (int)(first.reader.TotalTime.TotalSeconds * AudioMix.SampleRate) * 2;
+                    int estimate = (int)(Math.Max(1, first.reader.TotalTime.TotalSeconds) * AudioMix.SampleRate) * 2;
                     var data = new float[Math.Min(limit, Math.Max(8192, estimate + 8192))];
                     int size = 0;
                     var block = new float[8192];
@@ -349,8 +389,12 @@ namespace MadiSoundboard
                     {
                         if (size + read > limit)
                         {
-                            first.Dispose();
-                            first = new PlayingClip(path, volume);
+                            if (!hasEffects)
+                            {
+                                first.Dispose();
+                                first = new PlayingClip(path, clip);
+                                return dual ? new[] { first, new PlayingClip(path, clip) } : new[] { first };
+                            }
                             break;
                         }
                         if (size + read > data.Length)
@@ -358,20 +402,49 @@ namespace MadiSoundboard
                         Array.Copy(block, 0, data, size, read);
                         size += read;
                     }
-                    if (read == 0)
+                    if (read == 0 || hasEffects)
                     {
                         first.Dispose();
-                        var local = new PlayingClip(data, size, first.Level);
-                        return dual ? new[] { local, new PlayingClip(data, size, first.Level) } : new[] { local };
+                        if (hasEffects && clip.Speed != 100 && clip.Speed > 0)
+                        {
+                            data = ApplySpeed(data, size, clip.Speed);
+                            size = data.Length;
+                        }
+                        var local = new PlayingClip(data, size, Math.Min(clip.Volume, 100) / 100f);
+                        return dual ? new[] { local, new PlayingClip(data, size, Math.Min(clip.Volume, 100) / 100f) } : new[] { local };
                     }
                 }
-                return dual ? new[] { first, new PlayingClip(path, volume) } : new[] { first };
+                return dual ? new[] { first, new PlayingClip(path, clip) } : new[] { first };
             }
             catch
             {
                 first.Dispose();
                 throw;
             }
+        }
+
+        private static float[] ApplySpeed(float[] data, int size, int speedPercent)
+        {
+            if (speedPercent <= 0) speedPercent = 100;
+            double factor = speedPercent / 100.0; // >1 faster (shorter)
+            int channels = 2;
+            int frames = size / channels;
+            int outFrames = Math.Max(1, (int)(frames / factor));
+            var output = new float[outFrames * channels];
+            for (int i = 0; i < outFrames; i++)
+            {
+                double src = i * factor;
+                int i0 = (int)src;
+                int i1 = Math.Min(frames - 1, i0 + 1);
+                float t = (float)(src - i0);
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    float a = data[Math.Min(frames - 1, i0) * channels + ch];
+                    float b = data[i1 * channels + ch];
+                    output[i * channels + ch] = a + (b - a) * t;
+                }
+            }
+            return output;
         }
 
         public int Read(float[] buffer, int count)
@@ -391,7 +464,7 @@ namespace MadiSoundboard
                 if (reader != null)
                 {
                     reader.Position = 0;
-                    source = AudioMix.ConvertClip(reader);
+                    source = BuildSource(reader, Playback.Clip);
                 }
             }
             return total;
@@ -416,6 +489,24 @@ namespace MadiSoundboard
         {
             if (reader != null)
                 reader.Dispose();
+        }
+    }
+    internal sealed class BufferSampleProvider : ISampleProvider
+    {
+        private readonly float[] data;
+        private int pos;
+        public WaveFormat WaveFormat { get; private set; }
+        public BufferSampleProvider(float[] data, int sampleRate)
+        {
+            this.data = data;
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 2);
+        }
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int available = Math.Min(count, data.Length - pos);
+            Array.Copy(data, pos, buffer, offset, available);
+            pos += available;
+            return available;
         }
     }
 
@@ -645,3 +736,10 @@ namespace MadiSoundboard
         }
     }
 }
+
+
+
+
+
+
+

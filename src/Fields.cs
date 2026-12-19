@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -139,7 +139,9 @@ namespace MadiSoundboard
     {
         private readonly TextBox number = new TextBox();
         private int value;
+        public int Minimum { get; set; }
         public int Maximum { get; set; }
+        public int Step { get; set; }
         public event EventHandler ValueChanged;
         public int Value
         {
@@ -147,7 +149,7 @@ namespace MadiSoundboard
             set
             {
                 int previous = this.value;
-                this.value = Math.Max(0, Math.Min(Maximum, value));
+                this.value = Math.Max(Minimum, Math.Min(Maximum, value));
                 number.Text = this.value.ToString();
                 if (previous != this.value && ValueChanged != null) ValueChanged(this, EventArgs.Empty);
             }
@@ -155,26 +157,28 @@ namespace MadiSoundboard
 
         public LevelField()
         {
+            Minimum = 0;
             Maximum = 100;
+            Step = 5;
             Size = new Size(98, 34);
             number.BorderStyle = BorderStyle.None;
             number.TextAlign = HorizontalAlignment.Center;
             number.ForeColor = Color.White;
             number.BackColor = Fill;
-            number.MaxLength = 3;
+            number.MaxLength = 5;
             number.SetBounds(29, 7, 40, 20);
             number.Leave += (sender, args) => Commit();
             number.KeyDown += (sender, args) =>
             {
                 if (args.KeyCode == Keys.Enter) Commit();
-                else if (args.KeyCode == Keys.Up) Value += 5;
-                else if (args.KeyCode == Keys.Down) Value -= 5;
+                else if (args.KeyCode == Keys.Up) Value += Step;
+                else if (args.KeyCode == Keys.Down) Value -= Step;
                 else return;
                 args.SuppressKeyPress = true;
             };
             Controls.Add(number);
-            AddStep("−", 3, -5);
-            AddStep("+", 69, 5);
+            AddStep("-", 3, -1);
+            AddStep("+", 69, 1);
         }
 
         private void Commit()
@@ -191,7 +195,7 @@ namespace MadiSoundboard
                 TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Lavender
             };
             step.SetBounds(x, 6, 25, 22);
-            step.Click += (s, e) => { Commit(); Value += amount; };
+            step.Click += (s, e) => { Commit(); Value += amount * Step; };
             Controls.Add(step);
         }
     }
@@ -274,7 +278,7 @@ namespace MadiSoundboard
         private bool dragging;
         public Action<int> Scrolled;
         public int Maximum { get { return maximum; } set { maximum = Math.Max(0, value); Invalidate(); } }
-        public int Value { get { return value; } set { this.value = Math.Max(0, Math.Min(maximum, value)); Invalidate(); } }
+        public int Value { get { return value; } set { this.value = Math.Max(0, Math.Min(Maximum, value)); Invalidate(); } }
 
         public DarkScrollBar()
         {
@@ -326,3 +330,7 @@ namespace MadiSoundboard
         }
     }
 }
+
+
+
+

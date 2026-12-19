@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,11 +13,15 @@ namespace MadiSoundboard
         private readonly TextBox name = new TextBox();
         private readonly TextBox shortcut = new TextBox();
         private readonly LevelField volume = new LevelField();
+        private readonly LevelField pitch = new LevelField();
+        private readonly LevelField speed = new LevelField();
         private readonly Label hint = new Label();
         private readonly Choice groupChoice = new Choice();
         private readonly DarkScrollBar editorScroll = new DarkScrollBar();
         private readonly Dictionary<Control, int> originalTop = new Dictionary<Control, int>();
         private int scrollOffset;
+        private readonly TrimWaveControl trim = new TrimWaveControl();
+
         private sealed class GroupOption
         {
             public SoundGroup Group;
@@ -29,7 +33,16 @@ namespace MadiSoundboard
         private int[] recording = new int[0];
         public string ClipName { get { return name.Text.Trim(); } }
         public int Volume { get { return (int)volume.Value; } }
+        public int TrimStartMs { get { return trim.TrimStartMs; } }
+        public int TrimEndMs { get { return trim.TrimEndMs; } }
+        public int Pitch { get { return (int)pitch.Value; } }
+        public int Speed { get { return (int)speed.Value; } }
         public Func<string> Save;
+        public Func<string> SaveCopy;
+        public Action Preview;
+        public Action PreviewFromStart;
+        public Action StopPreview;
+        public Action<int> SeekPreview;
 
         public byte[] Cover { get; private set; }
         public readonly Clip Item;
@@ -37,7 +50,7 @@ namespace MadiSoundboard
         public Action Dismiss;
         public Action SaveOptions;
         public bool CapturingShortcut { get { return shortcut.Focused; } }
-        public bool HasTextFocus { get { return name.Focused || volume.ContainsFocus || shortcut.Focused; } }
+        public bool HasTextFocus { get { return name.Focused || volume.ContainsFocus || shortcut.Focused || pitch.ContainsFocus || speed.ContainsFocus; } }
         public void FocusShortcut() { shortcut.Focus(); }
         private readonly Label status = new Label();
 
@@ -47,11 +60,11 @@ namespace MadiSoundboard
         }
         private readonly PictureBox preview = new PictureBox();
 
-        public ClipEditor(Clip clip, IEnumerable<SoundGroup> groups)
+        public ClipEditor(Clip clip, IEnumerable<SoundGroup> groups, string audioPath)
         {
             DoubleBuffered = true;
             Item = clip;
-            Size = new Size(326, 590);
+            Size = new Size(326, 760);
             AutoScroll = false;
             Font = new Font("Segoe UI", 10);
             BackColor = Color.FromArgb(26, 26, 39);
@@ -59,7 +72,7 @@ namespace MadiSoundboard
             status.SetBounds(16, 13, 238, 24);
             status.ForeColor = Color.FromArgb(123, 227, 188);
             Controls.Add(status);
-            AddButton("×", 265, 6, 32, () => Dismiss());
+            AddButton("✕", 265, 6, 32, () => Dismiss());
 
             Cover = clip.Cover;
             preview.SetBounds(16, 48, 74, 74);
@@ -68,7 +81,7 @@ namespace MadiSoundboard
             preview.Paint += (sender, args) =>
             {
                 if (preview.Image == null)
-                    TextRenderer.DrawText(args.Graphics, "＋", Font, preview.ClientRectangle, ForeColor,
+                    TextRenderer.DrawText(args.Graphics, "📷", Font, preview.ClientRectangle, ForeColor,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             };
             preview.Click += (sender, args) => ChooseCover();
@@ -162,18 +175,39 @@ namespace MadiSoundboard
             groupChoice.SelectedIndex = Math.Max(0, groupChoice.Items.FindIndex(item => item is GroupOption && ((GroupOption)item).Group.Id == clip.GroupId));
             Controls.Add(groupChoice);
             groupChoice.SelectedIndexChanged += (sender, args) => TrySave();
-            AddButton("Eliminar", 16, 505, 103, () => Remove()).ForeColor = Color.LightSalmon;
-            AddButton("Listo", 190, 505, 107, () => { if (TrySave()) Dismiss(); }, true);
-            foreach (Control control in Controls)
-            {
-                originalTop[control] = control.Top;
-                BindWheel(control);
-            }
+
+            AddLabel("Editar audio (arrastra los bordes)", 16, 500, 280, 24);
+            trim.SetBounds(16, 526, 281, 118);
+            trim.AccessibleName = "Recorte de audio";
+            Controls.Add(trim);
+            trim.LoadAudio(audioPath);
+            trim.TrimStartMs = Math.Max(0, clip.TrimStartMs);
+            trim.TrimEndMs = Math.Max(0, clip.TrimEndMs);
+            trim.TrimChanged += (s, e) => { /* live visual only */ };
+            trim.SeekRequested += ms => { if (SeekPreview != null) SeekPreview(ms); };
+
+            AddLabel("Pitch (semitonos)", 16, 652, 170, 24);
+            pitch.Minimum = -12; pitch.Maximum = 12; pitch.Step = 1; pitch.Value = Math.Max(-12, Math.Min(12, clip.Pitch));
+            pitch.SetBounds(199, 646, 98, 34); pitch.AccessibleName = "Pitch"; Controls.Add(pitch);
+            AddLabel("Velocidad (%)", 16, 686, 170, 24);
+            speed.Minimum = 50; speed.Maximum = 200; speed.Step = 5; speed.Value = Math.Max(50, Math.Min(200, clip.Speed == 0 ? 100 : clip.Speed));
+            speed.SetBounds(199, 680, 98, 34); speed.AccessibleName = "Velocidad"; Controls.Add(speed);
+
+            AddButton("|◀", 16, 724, 44, () => { if (PreviewFromStart != null) PreviewFromStart(); });
+            AddButton("▶", 66, 724, 44, () => { if (Preview != null) Preview(); });
+            AddButton("■", 116, 724, 44, () => { if (StopPreview != null) StopPreview(); });
+
+            AddButton("Guardar copia", 16, 766, 140, () => { string err = SaveCopy == null ? "No disponible." : SaveCopy(); hint.Text = err ?? "Copia guardada."; });
+            AddButton("Guardar", 162, 766, 135, () => { if (TrySave()) Dismiss(); }, true);
+            AddButton("Eliminar", 16, 806, 103, () => Remove()).ForeColor = Color.LightSalmon;
+
+            foreach (Control control in Controls.Cast<Control>().ToArray()) originalTop[control] = control.Top;
             editorScroll.SetBounds(Width - 11, 0, 10, Height);
             editorScroll.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
             editorScroll.Scrolled = SetEditorScroll;
             Controls.Add(editorScroll);
             MouseWheel += EditorMouseWheel;
+            foreach (Control control in Controls.Cast<Control>().ToArray()) BindWheel(control);
             Resize += (sender, args) => LayoutEditorScroll();
             LayoutEditorScroll();
         }
@@ -202,7 +236,20 @@ namespace MadiSoundboard
 
         private void EditorMouseWheel(object sender, MouseEventArgs args)
         {
-            if (editorScroll.Maximum > 0) SetEditorScroll(scrollOffset - Math.Sign(args.Delta) * 86);
+            if (editorScroll.Maximum == 0 || args.Delta == 0) return;
+            var handled = args as HandledMouseEventArgs;
+            if (handled != null) handled.Handled = true;
+            SetEditorScroll(scrollOffset - Math.Sign(args.Delta) * 86);
+        }
+
+        public void SetPlayhead(int ms)
+        {
+            trim.PositionMs = ms;
+        }
+
+        public void MovePlayhead(int deltaMs)
+        {
+            trim.MovePlayhead(deltaMs);
         }
 
         private CheckBox Option(string text, int y, bool value)
@@ -326,3 +373,5 @@ namespace MadiSoundboard
         }
     }
 }
+
+

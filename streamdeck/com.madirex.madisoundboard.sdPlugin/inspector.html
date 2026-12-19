@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><style>
 body{background:#25252d;color:#e8e8f2;font:13px system-ui;margin:16px}
@@ -6,8 +6,8 @@ label{display:block;color:#b9b8cb;margin-bottom:8px}
 select,button{box-sizing:border-box;width:100%;padding:8px;border-radius:6px;border:1px solid #525267;background:#33333f;color:#fff;font:inherit}
 button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
 </style></head>
-<body><label for="groups">Grupo</label><select id="groups"><option value="">Cargando…</option></select>
-<label for="sounds" style="margin-top:14px">Sonido de Madi Soundboard</label><select id="sounds"><option value="">Cargando…</option></select>
+<body><label for="groups">Grupo</label><select id="groups"><option value="">Cargando...</option></select>
+<label for="sounds" style="margin-top:14px">Sonido de Madi Soundboard</label><select id="sounds"><option value="">Cargando...</option></select>
 <button id="refresh">Actualizar biblioteca</button><p id="status"></p>
 <script>
 (function () {
@@ -20,7 +20,7 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
         clearTimeout(deadline);
         status.textContent = message;
         if (select.options.length === 1 && !select.value)
-            select.options[0].textContent = "Seleccionar sonido…";
+            select.options[0].textContent = "Seleccionar sonido...";
     }
     function send(event, payload) {
         if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -35,13 +35,13 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
     function refresh() {
         if (!send("sendToPlugin", { list: true })) return;
         clearTimeout(deadline);
-        status.textContent = "Consultando biblioteca…";
+        status.textContent = "Consultando biblioteca...";
         deadline = setTimeout(() => report("Madi no respondió. Comprueba que esté abierto y vuelve a actualizar."), 4500);
     }
     document.getElementById("refresh").onclick = refresh;
     function fillSounds() {
         const shown = catalogSounds.filter(sound => !groupSelect.value || (groupSelect.value === "__none" ? !sound.groupId : sound.groupId === groupSelect.value));
-        select.replaceChildren(new Option("Seleccionar…", ""));
+        select.replaceChildren(new Option("Seleccionar...", ""));
         for (const sound of shown) select.add(new Option(sound.name, sound.id));
         if (settings.soundId && !shown.some(sound => sound.id === settings.soundId))
             select.add(new Option("Sonido no disponible en este grupo", settings.soundId));
@@ -59,15 +59,9 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
     window.connectElgatoStreamDeckSocket = function (port, uuid, registerEvent, info, actionInfo) {
         try {
             const details = JSON.parse(actionInfo);
-            // Stream Deck assigns this inspector its own context, distinct from the action context.
             context = uuid;
             action = details.action;
             settings = (details.payload && details.payload.settings) || {};
-            if (action === "com.madirex.madisoundboard.folder") {
-                document.querySelector('label[for="groups"]').textContent = "Carpeta de Madi Soundboard";
-                document.querySelector('label[for="sounds"]').style.display = "none";
-                select.style.display = "none";
-            }
             ws = new WebSocket("ws://127.0.0.1:" + port);
             ws.onopen = () => {
                 ws.send(JSON.stringify({ event: registerEvent, uuid }));
@@ -81,8 +75,8 @@ button{margin-top:12px;cursor:pointer}p{color:#b9b8cb;font-size:12px}
                 const { sounds, groups = [], connected } = message.payload;
                 if (!Array.isArray(sounds)) return;
                 catalogSounds = sounds;
-                groupSelect.replaceChildren(new Option(action === "com.madirex.madisoundboard.folder" ? "Carpeta raíz" : "Todos los grupos", ""));
-                if (action !== "com.madirex.madisoundboard.folder") groupSelect.add(new Option("Sin grupo", "__none"));
+                groupSelect.replaceChildren(new Option("Todos los grupos", ""));
+                groupSelect.add(new Option("Sin grupo", "__none"));
                 const byId = new Map(groups.map(group => [group.id, group]));
                 function groupPath(group) {
                     const names = [group.name];

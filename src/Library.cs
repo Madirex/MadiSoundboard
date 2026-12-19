@@ -22,6 +22,11 @@ namespace MadiSoundboard
         [DataMember] public int Volume;
         [DataMember(EmitDefaultValue = false)] public int[] HotkeyKeys;
         [DataMember(EmitDefaultValue = false)] public string Id;
+        [DataMember(EmitDefaultValue = false)] public int Position = -1;
+        [DataMember(EmitDefaultValue = false)] public int TrimStartMs;
+        [DataMember(EmitDefaultValue = false)] public int TrimEndMs;
+        [DataMember(EmitDefaultValue = false)] public int Pitch;
+        [DataMember(EmitDefaultValue = false)] public int Speed = 100;
         [DataMember] public uint HotkeyModifiers;
         [DataMember] public uint HotkeyKey;
         [DataMember] public PlaybackMode Mode;
@@ -34,6 +39,8 @@ namespace MadiSoundboard
         private void SetDefaults(StreamingContext context)
         {
             StopOthers = true;
+            Speed = 100;
+            Position = -1;
         }
     }
 
@@ -44,8 +51,15 @@ namespace MadiSoundboard
         [DataMember] public string Name;
         [DataMember] public string FolderName;
         [DataMember(EmitDefaultValue = false)] public string ParentId;
+        [DataMember(EmitDefaultValue = false)] public int Position = -1;
         public byte[] Icon;
         public override string ToString() { return Name; }
+
+        [OnDeserializing]
+        private void SetDefaults(StreamingContext context)
+        {
+            Position = -1;
+        }
     }
 
     [DataContract]

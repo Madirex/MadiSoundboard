@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -46,7 +46,7 @@ namespace MadiSoundboard
         private bool keyDown;
         private bool playing;
         private bool heldClick;
-        private readonly Action<bool> edit;
+        private readonly Action<Point> menu;
         private readonly Bitmap cover;
         private readonly Color tint;
         private bool hover;
@@ -58,7 +58,7 @@ namespace MadiSoundboard
             Color.FromArgb(63, 117, 219), Color.FromArgb(166, 69, 196)
         };
 
-        public Tile(Clip item, string key, Action<int> onPlay, Action<bool> onEdit)
+        public Tile(Clip item, string key, Action<int> onPlay, Action<Point> onMenu)
         {
             DoubleBuffered = true;
             SetStyle(ControlStyles.StandardDoubleClick, false);
@@ -67,11 +67,11 @@ namespace MadiSoundboard
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.PushButton;
-            AccessibleName = item == null ? "Añadir sonido" : item.Name;
+            AccessibleName = item == null ? "AÃ±adir sonido" : item.Name;
             clip = item;
             shortcut = key;
             play = onPlay;
-            edit = onEdit;
+            menu = onMenu;
             if (item == null)
                 return;
             tint = Tints[(item.FileName.GetHashCode() & int.MaxValue) % Tints.Length];
@@ -126,7 +126,7 @@ namespace MadiSoundboard
                         g.DrawLine(pen, 58, 69, 90, 69);
                         g.DrawLine(pen, 74, 53, 74, 85);
                     }
-                    Caption(g, "Añadir sonido", nameFont, Color.White, 142);
+                    Caption(g, "AÃ±adir sonido", nameFont, Color.White, 142);
                     return;
                 }
                 var state = g.Save();
@@ -187,8 +187,16 @@ namespace MadiSoundboard
         protected override void OnMouseClick(MouseEventArgs e)
         {
             if (heldClick) return;
-            if (clip != null && (e.Button == MouseButtons.Right || (e.X >= 98 && e.Y < 46) || e.Y >= 136))
-                edit(e.Y >= 164);
+            if (clip == null)
+            {
+                if (e.Button == MouseButtons.Left) play(0);
+                return;
+            }
+            bool dots = e.X >= 98 && e.Y < 46;
+            if (e.Button == MouseButtons.Right || dots)
+            {
+                if (menu != null) menu(PointToScreen(e.Location));
+            }
             else if (e.Button == MouseButtons.Left)
                 play(0);
         }
@@ -200,8 +208,10 @@ namespace MadiSoundboard
                 if (!keyDown) play((int)e.KeyCode);
                 keyDown = true;
             }
-            else if (e.KeyCode == Keys.F2 && clip != null)
-                edit(false);
+            else if ((e.KeyCode == Keys.F2 || e.KeyCode == Keys.Apps) && clip != null)
+            {
+                if (menu != null) menu(PointToScreen(new Point(Width / 2, Height / 2)));
+            }
             else
                 base.OnKeyDown(e);
         }
@@ -221,23 +231,23 @@ namespace MadiSoundboard
         }
     }
 
-    internal sealed class FolderTile : Control
+        internal sealed class FolderTile : Control
     {
         private readonly Bitmap icon;
         private readonly SoundGroup group;
         private readonly bool back;
         private readonly Action open;
-        private readonly Action edit;
+        private readonly Action<Point> menu;
         private bool hover;
         private readonly Font caption = new Font("Segoe UI", 10, FontStyle.Bold);
         private readonly Font detail = new Font("Segoe UI", 9);
 
-        public FolderTile(SoundGroup group, bool back, Action open, Action edit)
+        public FolderTile(SoundGroup group, bool back, Action open, Action<Point> menu)
         {
             this.group = group;
             this.back = back;
             this.open = open;
-            this.edit = edit;
+            this.menu = menu;
             DoubleBuffered = true;
             SetStyle(ControlStyles.StandardDoubleClick, false);
             Size = new Size(148, 192);
@@ -294,7 +304,7 @@ namespace MadiSoundboard
         protected override void OnMouseClick(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left) open();
-            else if (e.Button == MouseButtons.Right && edit != null) edit();
+            else if (e.Button == MouseButtons.Right && menu != null) menu(PointToScreen(e.Location));
             base.OnMouseClick(e);
         }
         protected override void OnKeyDown(KeyEventArgs e)

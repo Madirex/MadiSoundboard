@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -33,6 +33,9 @@ namespace MadiSoundboard
         private readonly GateSlider gateSlider = new GateSlider();
         private readonly Label gateValue = new Label();
         private readonly FlowLayoutPanel grid = new FlowLayoutPanel();
+        private const string DragFormat = "MadiSoundboard.Tile";
+        private Control draggedTile;
+        private int dragMarkIndex = -1;
         private readonly System.Windows.Forms.Panel viewport = new System.Windows.Forms.Panel();
         private readonly DarkScrollBar scroll = new DarkScrollBar();
         private readonly FlowLayoutPanel groupsBar = new FlowLayoutPanel();
@@ -57,6 +60,7 @@ namespace MadiSoundboard
         private readonly Button refresh;
         private AudioEngine audio;
         private ClipEditor editor;
+        private LoadingOverlay loading;
         private readonly Timer playbackTimer = new Timer { Interval = 30 };
         private readonly HashSet<Clip> triggered = new HashSet<Clip>();
 
@@ -71,6 +75,7 @@ namespace MadiSoundboard
             this.library = library;
             Text = "Madi Soundboard";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+            DoubleBuffered = true;
             KeyPreview = true;
             KeyDown += (sender, args) => { if (args.KeyCode == Keys.Escape) StopSounds(); };
             Font = new Font("Segoe UI", 10);
@@ -244,6 +249,17 @@ namespace MadiSoundboard
             MouseWheel += ScrollWheel;
             viewport.MouseWheel += ScrollWheel;
             grid.MouseWheel += ScrollWheel;
+            grid.AllowDrop = true;
+            grid.DragOver += GridDragOver;
+            grid.DragLeave += (sender, args) => InvalidateDragMark();
+            grid.DragDrop += GridDragDrop;
+            grid.Paint += (sender, args) =>
+            {
+                if (dragMarkIndex < 0 || dragMarkIndex >= grid.Controls.Count) return;
+                var control = grid.Controls[dragMarkIndex];
+                using (var pen = new Pen(Color.MediumAquamarine, 3))
+                    args.Graphics.DrawLine(pen, 6, control.Top - 5, grid.Width - 6, control.Top - 5);
+            };
             viewport.Resize += (sender, args) => LayoutGrid();
             Resize += (sender, args) => PositionEditor();
             playbackTimer.Tick += (sender, args) => UpdatePlayback();
@@ -275,6 +291,9 @@ namespace MadiSoundboard
             trayMenu.Items.Add("Salir", null, (s, e) => ExitApplication());
             tray.ContextMenuStrip = trayMenu;
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) RestoreFromTray(); };
+            loading = new LoadingOverlay();
+            Controls.Add(loading);
+            loading.BringToFront();
         }
 
         private void RestoreFromTray()
@@ -331,6 +350,10 @@ namespace MadiSoundboard
             RefreshGrid(null);
             if (unavailable.Count > 0)
                 SetNotice("Algunos atajos están ocupados. Puedes cambiarlos en Editar sonido.", true);
+            var overlay = loading;
+            loading = null;
+            if (overlay != null && !overlay.IsDisposed)
+                overlay.FadeOut(() => { if (!IsDisposed && !overlay.IsDisposed) { Controls.Remove(overlay); overlay.Dispose(); } });
             base.OnShown(args);
         }
 
@@ -414,15 +437,19 @@ namespace MadiSoundboard
                 var parent = Settings.Groups.FirstOrDefault(item => item.Id == selectedGroupId);
                 var back = new FolderTile(null, true, () => OpenGroup(parent == null ? null : parent.ParentId), null);
                 back.MouseWheel += ScrollWheel;
+                BindTileDrag(back);
                 grid.Controls.Add(back);
             }
-            foreach (var group in Settings.Groups.Where(item => item.ParentId == selectedGroupId))
+            foreach (var group in Settings.Groups.Where(item => item.ParentId == selectedGroupId)
+                .OrderBy(item => item.Position < 0 ? int.MaxValue : item.Position))
             {
-                var folder = new FolderTile(group, false, () => OpenGroup(group.Id), () => EditGroup(group));
+                var folder = new FolderTile(group, false, () => OpenGroup(group.Id), point => ShowGroupMenu(group, point));
                 folder.MouseWheel += ScrollWheel;
+                folder.Tag = group;
+                BindTileDrag(folder);
                 grid.Controls.Add(folder);
             }
-            foreach (var clip in Settings.Clips)
+            foreach (var clip in Settings.Clips.OrderBy(item => item.Position < 0 ? int.MaxValue : item.Position))
             {
                 if (clip.GroupId != selectedGroupId) continue;
                 if (clip.Name.IndexOf(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) < 0)
@@ -431,10 +458,11 @@ namespace MadiSoundboard
                 string shortcut = keys.Length == 0 ? "Añadir atajo" : Hotkeys.Describe(keys);
                 if (unavailable.Contains(clip))
                     shortcut += " (ocupado)";
-                var tile = new Tile(clip, shortcut, key => Play(clip, key), focus => Edit(clip, focus));
+                var tile = new Tile(clip, shortcut, key => Play(clip, key), point => ShowClipMenu(clip, point));
                 tile.Tag = clip;
                 tile.MouseWheel += ScrollWheel;
-                tips.SetToolTip(tile, clip.Name + "  ·  Clic derecho para editar");
+                BindTileDrag(tile);
+                tips.SetToolTip(tile, clip.Name + "  ·  Clic derecho para editar / arrastra para mover");
                 grid.Controls.Add(tile);
                 visible++;
             }
@@ -448,6 +476,83 @@ namespace MadiSoundboard
             {
                 var tile = grid.Controls.Cast<Control>().FirstOrDefault(item => item.Tag == selected);
                 if (tile != null && tile.Bottom > viewport.Height) SetScroll(tile.Bottom - viewport.Height + 15);
+            }
+        }
+
+        private void BindTileDrag(Control tile)
+        {
+            if (tile == null || tile.Tag == null) return;
+            Point start = Point.Empty;
+            tile.MouseDown += (sender, args) =>
+            {
+                if (args.Button == MouseButtons.Left) start = args.Location;
+            };
+            tile.MouseMove += (sender, args) =>
+            {
+                if (args.Button != MouseButtons.Left || start == Point.Empty) return;
+                if (Math.Abs(args.X - start.X) + Math.Abs(args.Y - start.Y) < 8) return;
+                start = Point.Empty;
+                draggedTile = tile;
+                tile.DoDragDrop(new DataObject(DragFormat, tile), DragDropEffects.Move);
+                draggedTile = null;
+                InvalidateDragMark();
+            };
+        }
+
+        private void GridDragOver(object sender, DragEventArgs args)
+        {
+            if (draggedTile == null || !args.Data.GetDataPresent(DragFormat))
+            {
+                args.Effect = DragDropEffects.None;
+                return;
+            }
+            args.Effect = DragDropEffects.Move;
+            Point local = grid.PointToClient(new Point(args.X, args.Y));
+            int index = grid.Controls.Count - 1;
+            for (int i = 0; i < grid.Controls.Count; i++)
+            {
+                var control = grid.Controls[i];
+                if (control == draggedTile || !(control.Tag is Clip) && !(control.Tag is SoundGroup)) continue;
+                if (local.Y < control.Top + control.Height / 2)
+                {
+                    index = i;
+                    break;
+                }
+            }
+            dragMarkIndex = index;
+            grid.Invalidate();
+        }
+
+        private void InvalidateDragMark()
+        {
+            if (dragMarkIndex < 0) return;
+            dragMarkIndex = -1;
+            grid.Invalidate();
+        }
+
+        private void GridDragDrop(object sender, DragEventArgs args)
+        {
+            var tile = args.Data.GetData(DragFormat) as Control;
+            int target = dragMarkIndex;
+            InvalidateDragMark();
+            if (tile == null || draggedTile != tile || target < 0) return;
+            int from = grid.Controls.IndexOf(tile);
+            if (from < 0 || target >= grid.Controls.Count) return;
+            if (target > from) target--;
+            if (target == from) return;
+            grid.Controls.SetChildIndex(tile, target);
+            PersistTileOrder();
+            library.Save();
+            RefreshGrid(null);
+        }
+
+        private void PersistTileOrder()
+        {
+            int position = 0;
+            foreach (Control control in grid.Controls)
+            {
+                if (control.Tag is Clip) ((Clip)control.Tag).Position = position++;
+                else if (control.Tag is SoundGroup) ((SoundGroup)control.Tag).Position = position++;
             }
         }
 
@@ -482,7 +587,7 @@ namespace MadiSoundboard
         private void ScrollWheel(object sender, MouseEventArgs args)
         {
             if (scroll.Maximum == 0) return;
-            if (editor != null && editor.Visible && editor.Bounds.Contains(PointToClient(Cursor.Position))) return;
+            if (editor != null && editor.Visible && editor.RectangleToScreen(editor.ClientRectangle).Contains(Cursor.Position)) return;
             SetScroll(scrollOffset - Math.Sign(args.Delta) * 112);
         }
 
@@ -531,32 +636,11 @@ namespace MadiSoundboard
                 dialog.Controls.Add(icon);
                 if (group != null)
                 {
-                    var remove = new Pill { Text = "Eliminar", BackColor = Color.FromArgb(65, 42, 51), ForeColor = Color.LightSalmon,
+                                        var remove = new Pill { Text = "Eliminar", BackColor = Color.FromArgb(65, 42, 51), ForeColor = Color.LightSalmon,
                         Bounds = new Rectangle(20, 136, 110, 34) };
                     remove.Click += (sender, args) =>
                     {
-                        if (MessageBox.Show(dialog, "¿Eliminar esta carpeta y sus subcarpetas? Sus sonidos se guardarán en una copia de seguridad.",
-                            "Eliminar carpeta", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-                        try
-                        {
-                            var ids = new HashSet<string> { group.Id };
-                            bool added;
-                            do
-                            {
-                                added = false;
-                                foreach (var child in Settings.Groups.Where(item => item.ParentId != null && ids.Contains(item.ParentId)))
-                                    added |= ids.Add(child.Id);
-                            } while (added);
-                            var removedClips = Settings.Clips.Where(item => ids.Contains(item.GroupId)).ToArray();
-                            foreach (var clip in removedClips)
-                                if (audio != null) audio.Stop(clip);
-                            string archive = library.ArchiveGroup(group);
-                            foreach (var clip in removedClips) Unregister(clip);
-                            selectedGroupId = group.ParentId;
-                            dialog.DialogResult = DialogResult.OK;
-                            SetNotice("Carpeta eliminada. Copia de seguridad: " + archive);
-                        }
-                        catch (Exception error) { MessageBox.Show(dialog, error.Message, "Carpeta", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                        if (DeleteGroup(group, dialog)) dialog.DialogResult = DialogResult.OK;
                     };
                     dialog.Controls.Add(remove);
                 }
@@ -984,6 +1068,7 @@ namespace MadiSoundboard
 
         private void CloseEditor()
         {
+            StopPreview();
             var previous = editor;
             editor = null;
             if (previous != null) previous.Dispose();
@@ -995,7 +1080,7 @@ namespace MadiSoundboard
             if (editor == null || editor.Item != clip)
             {
                 var previous = editor;
-                var panel = new ClipEditor(clip, Settings.Groups) { Visible = false };
+                var panel = new ClipEditor(clip, Settings.Groups, library.PathFor(clip)) { Visible = false };
                 panel.ShowStatus("Editar sonido");
                 panel.Dismiss = CloseEditor;
                 panel.Remove = () => Remove(clip);
@@ -1017,6 +1102,16 @@ namespace MadiSoundboard
                     if (error == null && rebuild) RefreshGrid(clip);
                     return error;
                 };
+                panel.Preview = () => PreviewClip(clip, panel, previewSeekMs);
+                panel.PreviewFromStart = () => { previewSeekMs = panel.TrimStartMs; PreviewClip(clip, panel, previewSeekMs); };
+                panel.StopPreview = StopPreview;
+                panel.SaveCopy = () => SaveCopyEdit(clip, panel);
+                panel.SeekPreview = ms =>
+                {
+                    previewSeekMs = ms;
+                    if (previewOut != null && previewOut.PlaybackState == NAudio.Wave.PlaybackState.Playing)
+                        PreviewClip(clip, panel, ms);
+                };
                 SuspendLayout();
                 try
                 {
@@ -1034,6 +1129,166 @@ namespace MadiSoundboard
             UpdatePlayback();
         }
 
+        private NAudio.Wave.WaveOutEvent previewOut;
+        private NAudio.Wave.AudioFileReader previewReader;
+        private System.Windows.Forms.Timer previewTimer;
+        private int previewSeekMs;
+        private DateTime previewStartedAt;
+        private int previewStartMs;
+
+        private void StopPreview()
+        {
+            var timer = previewTimer; previewTimer = null;
+            if (timer != null) { try { timer.Stop(); } catch { } try { timer.Dispose(); } catch { } }
+            var o = previewOut; previewOut = null;
+            var r = previewReader; previewReader = null;
+            if (o != null) { try { o.Stop(); } catch { } try { o.Dispose(); } catch { } }
+            if (r != null) { try { r.Dispose(); } catch { } }
+            if (editor != null) editor.SetPlayhead(-1);
+        }
+
+        private static float[] RenderEdited(Clip temp, string sourcePath)
+        {
+            using (var reader = new NAudio.Wave.AudioFileReader(sourcePath))
+            {
+                NAudio.Wave.ISampleProvider source = PlayingClip.BuildSource(reader, temp);
+                var vol = new NAudio.Wave.SampleProviders.VolumeSampleProvider(source);
+                vol.Volume = Math.Max(0, Math.Min(100, temp.Volume)) / 100f;
+                var list = new System.Collections.Generic.List<float>(65536);
+                var buf = new float[8192];
+                int read;
+                while ((read = vol.Read(buf, 0, buf.Length)) > 0)
+                    for (int i = 0; i < read; i++) list.Add(buf[i]);
+                var arr = list.ToArray();
+                int speed = temp.Speed <= 0 ? 100 : temp.Speed;
+                if (speed != 100)
+                {
+                    double factor = speed / 100.0;
+                    int frames = arr.Length / 2;
+                    int outFrames = Math.Max(1, (int)(frames / factor));
+                    var outArr = new float[outFrames * 2];
+                    for (int i = 0; i < outFrames; i++)
+                    {
+                        double src = i * factor;
+                        int i0 = (int)src;
+                        int i1 = Math.Min(frames - 1, i0 + 1);
+                        float t = (float)(src - i0);
+                        for (int ch = 0; ch < 2; ch++)
+                        {
+                            float a = arr[Math.Min(frames - 1, i0) * 2 + ch];
+                            float b = arr[i1 * 2 + ch];
+                            outArr[i * 2 + ch] = a + (b - a) * t;
+                        }
+                    }
+                    arr = outArr;
+                }
+                return arr;
+            }
+        }
+
+        private void PreviewClip(Clip clip, ClipEditor ed, int startMs = -1)
+        {
+            StopPreview();
+            try
+            {
+                string path = library.PathFor(clip);
+                var temp = new Clip
+                {
+                    Name = clip.Name,
+                    FileName = clip.FileName,
+                    GroupId = clip.GroupId,
+                    Volume = ed.Volume,
+                    TrimStartMs = ed.TrimStartMs,
+                    TrimEndMs = ed.TrimEndMs,
+                    Pitch = ed.Pitch,
+                    Speed = ed.Speed == 0 ? 100 : ed.Speed
+                };
+                var samples = RenderEdited(temp, path);
+                int skipSamples = 0;
+                int totalMs = (int)(samples.Length / 2.0 / 48000.0 * 1000.0);
+                int from = startMs >= 0 ? startMs : 0;
+                // startMs is relative to original timeline; convert to edited timeline
+                int editedStart = from - ed.TrimStartMs;
+                if (editedStart < 0) editedStart = 0;
+                skipSamples = (int)((long)editedStart * 48000 / 1000) * 2;
+                if (skipSamples < 0) skipSamples = 0;
+                if (skipSamples > samples.Length) skipSamples = samples.Length;
+                if (skipSamples > 0)
+                {
+                    var trimmed = new float[samples.Length - skipSamples];
+                    Array.Copy(samples, skipSamples, trimmed, 0, trimmed.Length);
+                    samples = trimmed;
+                }
+                var provider = new BufferSampleProvider(samples, 48000);
+                previewOut = new NAudio.Wave.WaveOutEvent();
+                previewOut.Init(new NAudio.Wave.SampleProviders.SampleToWaveProvider16(provider));
+                previewOut.Play();
+                previewStartMs = ed.TrimStartMs + editedStart;
+                previewStartedAt = DateTime.UtcNow;
+                var timer = new System.Windows.Forms.Timer();
+                timer.Interval = 60;
+                timer.Tick += (s, a) =>
+                {
+                    if (previewOut == null) { timer.Stop(); return; }
+                    int elapsed = (int)(DateTime.UtcNow - previewStartedAt).TotalMilliseconds;
+                    int pos = previewStartMs + elapsed;
+                    if (editor != null) editor.SetPlayhead(pos);
+                    if (previewOut.PlaybackState != NAudio.Wave.PlaybackState.Playing)
+                    {
+                        timer.Stop();
+                        if (editor != null) editor.SetPlayhead(-1);
+                    }
+                };
+                previewTimer = timer;
+                timer.Start();
+            }
+            catch (Exception ex)
+            {
+                StopPreview();
+                SetNotice("No se pudo previsualizar: " + ex.Message, true);
+            }
+        }
+
+        private string SaveCopyEdit(Clip clip, ClipEditor ed)
+        {
+            try
+            {
+                string sourcePath = library.PathFor(clip);
+                var temp = new Clip
+                {
+                    Name = clip.Name,
+                    FileName = clip.FileName,
+                    GroupId = clip.GroupId,
+                    Volume = ed.Volume,
+                    TrimStartMs = ed.TrimStartMs,
+                    TrimEndMs = ed.TrimEndMs,
+                    Pitch = ed.Pitch,
+                    Speed = ed.Speed == 0 ? 100 : ed.Speed
+                };
+                string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MadiSoundboard");
+                System.IO.Directory.CreateDirectory(tempDir);
+                string safeName = (ed.ClipName.Length == 0 ? clip.Name : ed.ClipName) + " (editado)";
+                foreach (char ch in System.IO.Path.GetInvalidFileNameChars()) safeName = safeName.Replace(ch, '_');
+                string tempFile = System.IO.Path.Combine(tempDir, safeName + ".wav");
+                var samples = RenderEdited(temp, sourcePath);
+                NAudio.Wave.WaveFileWriter.CreateWaveFile16(tempFile, new BufferSampleProvider(samples, 48000));
+                var newClip = library.Import(tempFile, ed.GroupId);
+                newClip.Cover = ed.Cover ?? clip.Cover;
+                newClip.Volume = 100;
+                newClip.TrimStartMs = 0; newClip.TrimEndMs = 0; newClip.Pitch = 0; newClip.Speed = 100;
+                newClip.Name = safeName;
+                library.SaveClip(newClip, System.IO.Path.GetFileNameWithoutExtension(newClip.FileName), null, newClip.GroupId);
+                try { System.IO.File.Delete(tempFile); } catch { }
+                RefreshGrid(newClip);
+                SetNotice("Copia guardada: " + newClip.Name);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
         private string SaveEdit(Clip clip, ClipEditor editor)
         {
             int[] key = Hotkeys.KeysFor(clip);
@@ -1042,6 +1297,10 @@ namespace MadiSoundboard
             string name = clip.Name;
             string groupId = clip.GroupId;
             int volume = clip.Volume;
+            int trimStart = clip.TrimStartMs;
+            int trimEnd = clip.TrimEndMs;
+            int pitch = clip.Pitch;
+            int speed = clip.Speed;
             bool wasUnavailable = unavailable.Contains(clip);
             bool changesKey = !key.SequenceEqual(editor.HotkeyKeys) || wasUnavailable;
             if (changesKey)
@@ -1058,6 +1317,12 @@ namespace MadiSoundboard
                 clip.Name = editor.ClipName;
                 clip.Volume = editor.Volume;
                 clip.GroupId = editor.GroupId;
+                clip.TrimStartMs = editor.TrimStartMs;
+                clip.TrimEndMs = editor.TrimEndMs;
+                clip.Pitch = editor.Pitch;
+                clip.Speed = editor.Speed;
+                bool audioChanged = trimStart != editor.TrimStartMs || trimEnd != editor.TrimEndMs || pitch != editor.Pitch || speed != editor.Speed || volume != editor.Volume;
+                if (audioChanged && audio != null) audio.Stop(clip);
                 library.SaveClip(clip, name, cover, groupId);
                 unavailable.Remove(clip);
                 return null;
@@ -1077,7 +1342,57 @@ namespace MadiSoundboard
                 clip.Name = name;
                 clip.GroupId = groupId;
                 clip.Volume = volume;
+                clip.TrimStartMs = trimStart;
+                clip.TrimEndMs = trimEnd;
+                clip.Pitch = pitch;
+                clip.Speed = speed;
                 return error.Message;
+            }
+        }
+
+        private void ShowClipMenu(Clip clip, Point screen)
+        {
+            DarkMenu.Show(screen,
+                new DarkMenuItem("Editar sonido", "✎", () => Edit(clip, false)),
+                new DarkMenuItem("Eliminar", "✕", () => Remove(clip), true));
+        }
+
+        private void ShowGroupMenu(SoundGroup group, Point screen)
+        {
+            DarkMenu.Show(screen,
+                new DarkMenuItem("Editar carpeta", "✎", () => EditGroup(group)),
+                new DarkMenuItem("Eliminar", "✕", () => DeleteGroup(group, this), true));
+        }
+
+        private bool DeleteGroup(SoundGroup group, IWin32Window owner)
+        {
+            if (group == null) return false;
+            if (MessageBox.Show(owner, "¿Eliminar esta carpeta y sus subcarpetas? Sus sonidos se guardarán en una copia de seguridad.",
+                "Eliminar carpeta", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;            try
+            {
+                var ids = new HashSet<string> { group.Id };
+                bool added;
+                do
+                {
+                    added = false;
+                    foreach (var child in Settings.Groups.Where(item => item.ParentId != null && ids.Contains(item.ParentId)))
+                        added |= ids.Add(child.Id);
+                } while (added);
+                var removedClips = Settings.Clips.Where(item => ids.Contains(item.GroupId)).ToArray();
+                foreach (var clip in removedClips)
+                    if (audio != null) audio.Stop(clip);
+                string archive = library.ArchiveGroup(group);
+                foreach (var clip in removedClips) Unregister(clip);
+                selectedGroupId = group.ParentId;
+                RefreshGroups();
+                RefreshGrid(null);
+                SetNotice("Carpeta eliminada. Copia de seguridad: " + archive);
+                return true;
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show(owner, error.Message, "Carpeta", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
         }
 
@@ -1113,3 +1428,25 @@ namespace MadiSoundboard
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
