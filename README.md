@@ -40,13 +40,16 @@ Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Puedes e
 
 ## Stream Deck
 
-1. Instala Madi Soundboard 0.16.0 o posterior y ábrelo.
+1. Instala Madi Soundboard 0.16.4 o posterior y ábrelo.
 2. Descarga y abre `com.madirex.madisoundboard.streamDeckPlugin` desde la misma publicación. Requiere Stream Deck 7.1 o posterior.
 3. En Stream Deck, arrastra **Madi Soundboard → Reproducir sonido** a una tecla y elige el sonido.
+4. Si tienes diales, arrastra **Madi Soundboard → Avanzar y retroceder** a uno de ellos. Gira a la derecha para avanzar o a la izquierda para retroceder. Cada paso mueve 5 segundos, o 1 segundo si mantienes pulsado el dial. La pantalla muestra el tiempo transcurrido y el progreso de la última pista activa. Si está en pausa, seguirá pausada.
 
-El texto de las teclas usa las opciones normales de Stream Deck; Madi solo envía la miniatura y el nombre del sonido. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.png`, `cover.png`, `icon.png` o sus variantes JPG se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
+La acción de dial requiere Madi Soundboard 0.16.4 y el plugin 1.7.0 o versiones posteriores. Las teclas quedan transparentes mientras se carga la portada.
 
-Al lanzar un sonido desde Stream Deck, la tecla muestra el tiempo restante en **m:ss** y unas barras que siguen el nivel del audio. Cuando acaba o se detiene, vuelve a su miniatura y nombre. Requiere el plugin 1.6.0 y Madi Soundboard 0.15.0 o posteriores.
+En reposo, el texto de las teclas usa las opciones normales de Stream Deck. Los nombres largos de los sonidos se reparten automáticamente en varias líneas. Durante la reproducción, el plugin usa un estado con el título nativo oculto para dibujar el texto debajo del indicador de audio. Si arrastras una carpeta de WAV y MP3 a Madi, se crea una carpeta con ese nombre. Una imagen llamada `folder.png`, `cover.png`, `icon.png` o sus variantes JPG se usa como icono de la carpeta; las imágenes con el mismo nombre que un audio se usan como portada.
+
+Al lanzar un sonido desde Stream Deck, la tecla muestra el tiempo restante en **m:ss** y unas barras que siguen el nivel del audio. La miniatura mantiene la proporción y el encuadre durante toda la reproducción. Cuando acaba o se detiene, vuelve a su miniatura y nombre. Requiere el plugin 1.6.0 y Madi Soundboard 0.15.0 o posteriores.
 
 Las carpetas de Madi se pueden abrir y anidar. Sus tarjetas tienen un pequeño icono de carpeta en la esquina inferior derecha. Arrastra un sonido sobre una carpeta para moverlo dentro, o sobre **Volver** para sacarlo al nivel anterior. Arrastra una carpeta con subcarpetas para copiar toda su estructura. Con clic derecho sobre una carpeta puedes cambiar su nombre, su icono o eliminarla. Al eliminarla, sus sonidos y subcarpetas se mueven a **Backups** para que puedas recuperarlos.
 

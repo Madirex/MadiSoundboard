@@ -169,6 +169,11 @@ namespace MadiSoundboard
             return pending.LastOrDefault(p => p.Clip == clip) ?? monitor.Current(clip) ?? broadcast.Current(clip);
         }
 
+        public Playback Track(int deltaMs)
+        {
+            return monitor.Track(deltaMs, broadcast);
+        }
+
         public void Stop(Clip clip)
         {
             pending.RemoveAll(p => p.Clip == clip);
@@ -499,6 +504,20 @@ namespace MadiSoundboard
             return total;
         }
 
+        public void Seek(int targetMs)
+        {
+            long frame = (long)targetMs * AudioMix.SampleRate / 1000;
+            if (samples != null)
+                position = (int)Math.Min(length, frame * 2);
+            else
+            {
+                // Long tracks stream from disk. Discard any resampler history.
+                reader.CurrentTime = TimeSpan.FromMilliseconds(targetMs);
+                source = BuildSource(reader, Playback.Clip);
+            }
+            playedSamples = frame * 2;
+        }
+
         private int ReadBuffered(float[] buffer, int offset, int count)
         {
             int read = Math.Min(count, length - position);
@@ -598,6 +617,29 @@ namespace MadiSoundboard
                 for (int i = clips.Count - 1; i >= 0; i--)
                     if (clips[i].Playback.Clip == item) return clips[i].Playback;
                 return null;
+            }
+        }
+
+        public Playback Track(int deltaMs, AudioMix broadcast)
+        {
+            lock (gate)
+            {
+                if (clips.Count == 0) return null;
+                var local = clips[clips.Count - 1];
+                var state = local.Playback;
+                if (deltaMs == 0) return state;
+                // Both outputs share Playback but have independent read cursors.
+                lock (broadcast.gate)
+                {
+                    int elapsed = local.DurationMs - local.RemainingMs;
+                    int target = (int)Math.Max(0L, Math.Min(local.DurationMs - 100L, (long)elapsed + deltaMs));
+                    var remote = broadcast.clips.Find(c => c.Playback == state);
+                    local.Seek(target);
+                    if (remote != null) remote.Seek(target);
+                    state.RemainingMs = local.RemainingMs;
+                    state.Peak = 0;
+                }
+                return state;
             }
         }
 

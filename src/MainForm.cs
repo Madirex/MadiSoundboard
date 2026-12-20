@@ -952,6 +952,7 @@ namespace MadiSoundboard
         private sealed class DeckPlayback
         {
             [DataMember] public string id;
+            [DataMember(EmitDefaultValue = false)] public string name;
             [DataMember] public int remainingMs;
             [DataMember] public int durationMs;
             [DataMember] public float peak;
@@ -969,23 +970,35 @@ namespace MadiSoundboard
 
         private string HandleDeckRequest(string request)
         {
-            if (request.StartsWith("art\t", StringComparison.Ordinal))
+            if (request.StartsWith("art-frame\t", StringComparison.Ordinal))
             {
-                var clip = Settings.Clips.Find(candidate => candidate.Id == request.Substring(4));
-                if (clip == null || clip.Cover == null) return "";
-                using (var source = new MemoryStream(clip.Cover))
-                using (var original = Image.FromStream(source))
-                using (var square = new Bitmap(72, 72, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
-                using (var graphics = Graphics.FromImage(square))
-                using (var output = new MemoryStream())
+                string[] fields = request.Split(new[] { '\t' }, 3);
+                if (fields.Length != 3) return "";
+                var clip = Settings.Clips.Find(candidate => candidate.Id == fields[1]);
+                if (clip == null) return "";
+                try
                 {
-                    int side = Math.Min(original.Width, original.Height);
-                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                    graphics.DrawImage(original, new Rectangle(0, 0, 72, 72),
-                        (original.Width - side) / 2, (original.Height - side) / 2, side, side, GraphicsUnit.Pixel);
-                    square.Save(output, System.Drawing.Imaging.ImageFormat.Png);
-                    return Convert.ToBase64String(output.ToArray());
+                    var frame = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<DeckFrame>(fields[2]);
+                    byte[] cover = clip.Cover;
+                    if (cover == null && !string.IsNullOrEmpty(frame.fallback)) cover = Convert.FromBase64String(frame.fallback);
+                    return DeckArtwork.Render(cover, frame);
                 }
+                catch (Exception) { return ""; }
+            }
+            if (request.StartsWith("art\t", StringComparison.Ordinal) || request.StartsWith("art-fit\t", StringComparison.Ordinal))
+            {
+                var clip = Settings.Clips.Find(candidate => candidate.Id == request.Substring(request.IndexOf('\t') + 1));
+                return clip == null ? "" : DeckArtwork.Render(clip.Cover, null);
+            }
+            if (request == "track" || request.StartsWith("seek\t", StringComparison.Ordinal))
+            {
+                int delta = 0;
+                if (request != "track" && (!int.TryParse(request.Substring(5), out delta) || delta == 0))
+                    return "error";
+                var track = audio == null ? null : audio.Track(delta);
+                if (track == null) return "null";
+                return Json(new DeckPlayback { id = track.Clip.Id, name = track.Clip.Name, durationMs = track.DurationMs,
+                    remainingMs = track.RemainingMs, paused = track.Paused });
             }
             if (request == "status")
             {

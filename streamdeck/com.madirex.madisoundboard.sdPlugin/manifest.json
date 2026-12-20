@@ -3,7 +3,7 @@
   "Author": "Madirex",
   "Name": "Madi Soundboard",
   "Description": "Controla tu biblioteca local de sonidos.",
-  "Version": "1.6.0.0",
+  "Version": "1.7.0.0",
   "UUID": "com.madirex.madisoundboard",
   "SDKVersion": 2,
   "Category": "Madi Soundboard",
@@ -28,16 +28,37 @@
       "Name": "Reproducir sonido",
       "Icon": "images/play",
       "Tooltip": "Lanza un sonido de Madi Soundboard",
+      "DisableAutomaticStates": true,
       "Controllers": [
         "Keypad"
       ],
       "PropertyInspectorPath": "inspector.html",
       "States": [
         {
-          "Image": "images/play-key",
+          "Name": "En reposo",
+          "Image": "images/blank",
           "TitleAlignment": "bottom"
+        },
+        {
+          "Name": "Reproduciendo",
+          "Image": "images/blank",
+          "ShowTitle": false
         }
       ]
+    },
+    {
+      "UUID": "com.madirex.madisoundboard.seek",
+      "Name": "Avanzar y retroceder",
+      "Icon": "images/seek",
+      "Tooltip": "Gira para saltar 5 segundos por paso. Mantén pulsado y gira para saltar 1 segundo.",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$B1",
+        "TriggerDescription": {
+          "Rotate": "±5 s por paso (±1 s al pulsar)"
+        }
+      },
+      "States": [{ "Image": "images/seek" }]
     },
     {
       "UUID": "com.madirex.madisoundboard.stop",
