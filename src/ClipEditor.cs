@@ -96,7 +96,8 @@ namespace MadiSoundboard
             AddButton("Quitar", 216, 86, 81, () => { Cover = null; ShowCover(); TrySave(); });
 
             AddLabel("Volumen %", 16, 139, 102, 24);
-            volume.Value = Math.Max(0, Math.Min(100, clip.Volume));
+            volume.Maximum = AudioMix.MaxSoundVolume;
+            volume.Value = clip.Volume;
             volume.SetBounds(199, 129, 98, 34);
             Controls.Add(volume);
             HotkeyKeys = Hotkeys.KeysFor(clip);

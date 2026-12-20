@@ -16,7 +16,9 @@ Abre **Audio** para cambiar los ajustes. Si quieres elegir otros dispositivos, p
 
 Activa **Escuchar mi micrófono** para oír tu voz con la reducción de ruido aplicada. La escucha local está desactivada inicialmente y se guarda en tu perfil.
 
-En **Audio**, ajusta **Voz %** entre 0 y 250. **Reducir ruido de fondo** está activado inicialmente. Activa **Puerta de ruido** para silenciar el micrófono por debajo del umbral; el deslizador va de −60 a 0 dB y empieza en −57 dB. Con la puerta desactivada, el deslizador queda inactivo.
+En **Audio**, ajusta **Sonidos (yo) %** para tus auriculares y **Sonidos (otros) %** para el micrófono virtual, de forma independiente, entre 0 y 250. El volumen individual de cada sonido (también de 0 a 250 %) se combina con cada uno de estos ajustes. Los perfiles anteriores comienzan con el mismo volumen de sonidos en ambas salidas.
+
+En **Audio**, ajusta **Voz %** entre 0 y 250. **Reducir ruido de fondo** está activado inicialmente. Activa **Puerta de ruido** para silenciar el micrófono por debajo del umbral; el deslizador va de -60 a 0 dB y empieza en -57 dB. Con la puerta desactivada, el deslizador queda inactivo.
 
 La **X** oculta la ventana. El micrófono, la mezcla y los atajos siguen activos. Haz clic en el icono junto al reloj para volver a abrir la app. Para cerrarla por completo, haz clic derecho en el icono y elige **Salir**. Con **Iniciar con Windows**, la app arranca en la bandeja.
 

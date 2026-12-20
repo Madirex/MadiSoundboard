@@ -128,9 +128,10 @@ namespace MadiSoundboard
             microphoneDevice = null;
         }
 
-        public void SetLevels(int sounds, int voice, bool muted)
+        public void SetLevels(int monitorSounds, int broadcastSounds, int voice, bool muted)
         {
-            monitor.SoundsLevel = broadcast.SoundsLevel = Math.Min(100, sounds) / 100f;
+            monitor.SoundsLevel = AudioMix.SoundGain(monitorSounds);
+            broadcast.SoundsLevel = AudioMix.SoundGain(broadcastSounds);
             broadcast.VoiceLevel = muted ? 0f : Math.Max(0, Math.Min(voice, 250)) / 100f;
             monitor.VoiceLevel = listening ? broadcast.VoiceLevel : 0f;
         }
@@ -315,7 +316,7 @@ namespace MadiSoundboard
             try
             {
                 source = BuildSource(reader, clip);
-                Level = Math.Min(clip.Volume, 100) / 100f;
+                Level = AudioMix.SoundGain(clip.Volume);
             }
             catch
             {
@@ -357,12 +358,12 @@ namespace MadiSoundboard
 
         public PlayingClip Restart(Clip clip)
         {
-            return new PlayingClip(samples, length, Math.Min(clip.Volume, 100) / 100f);
+            return new PlayingClip(samples, length, AudioMix.SoundGain(clip.Volume));
         }
 
         public PlayingClip Restart(int volume)
         {
-            return new PlayingClip(samples, length, Math.Min(volume, 100) / 100f);
+            return new PlayingClip(samples, length, AudioMix.SoundGain(volume));
         }
 
         private int position;
@@ -426,8 +427,8 @@ namespace MadiSoundboard
                             data = ApplySpeed(data, size, clip.Speed);
                             size = data.Length;
                         }
-                        var local = new PlayingClip(data, size, Math.Min(clip.Volume, 100) / 100f);
-                        return dual ? new[] { local, new PlayingClip(data, size, Math.Min(clip.Volume, 100) / 100f) } : new[] { local };
+                        var local = new PlayingClip(data, size, AudioMix.SoundGain(clip.Volume));
+                        return dual ? new[] { local, new PlayingClip(data, size, AudioMix.SoundGain(clip.Volume)) } : new[] { local };
                     }
                 }
                 return dual ? new[] { first, new PlayingClip(path, clip) } : new[] { first };
@@ -531,6 +532,21 @@ namespace MadiSoundboard
     internal sealed class AudioMix : ISampleProvider
     {
         public const int SampleRate = 48000;
+        public const int MaxSoundVolume = 250;
+
+        public static float SoundGain(int percent)
+        {
+            return Math.Max(0, Math.Min(MaxSoundVolume, percent)) / 100f;
+        }
+
+        public static float LimitSample(float sample)
+        {
+            float peak = Math.Abs(sample);
+            if (float.IsNaN(peak) || float.IsInfinity(peak)) return 0f;
+            if (peak > 0.9f)
+                return Math.Sign(sample) * (1f - 0.1f / (1f + 10f * (peak - 0.9f)));
+            return sample;
+        }
         private readonly List<PlayingClip> clips = new List<PlayingClip>();
         private readonly object gate = new object();
         private float[] scratch = new float[0];
@@ -654,7 +670,7 @@ namespace MadiSoundboard
                     var clip = clips[index];
                     if (clip.Playback.Paused) continue;
                     var item = clip.Playback.Clip;
-                    float level = solo != null && solo != item ? 0 : sounds * Math.Min(100, item.Volume) / 100f;
+                    float level = solo != null && solo != item ? 0 : sounds * SoundGain(item.Volume);
                     int read = clip.Read(scratch, count);
                     float peak = 0f;
                     for (int i = 0; i < read; i += 16)
@@ -673,14 +689,7 @@ namespace MadiSoundboard
             }
 
             for (int i = offset; i < offset + count; i++)
-            {
-                float peak = Math.Abs(buffer[i]);
-                if (float.IsNaN(peak) || float.IsInfinity(peak))
-                    buffer[i] = 0;
-                else if (peak > 0.9f)
-                    buffer[i] = Math.Sign(buffer[i]) * (1f - 0.1f / (1f + 10f * (peak - 0.9f)));
-                buffer[i] *= outputGain;
-            }
+                buffer[i] = LimitSample(buffer[i]) * outputGain;
             return count;
         }
     }

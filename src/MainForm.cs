@@ -48,7 +48,8 @@ namespace MadiSoundboard
         private readonly Label notice = new Label();
         private readonly Label count = new Label();
         private readonly LevelField voice;
-        private readonly LevelField sounds;
+        private readonly LevelField monitorSounds;
+        private readonly LevelField broadcastSounds;
         private readonly CheckBox mute = new Switch();
         private readonly CheckBox startup = new Switch();
         private readonly Switch listen = new Switch();
@@ -115,10 +116,14 @@ namespace MadiSoundboard
             connect = AddButton("Conectar audio", 24, 150, 152, ToggleAudio, true);
             refresh = AddButton("Actualizar", 185, 150, 105, RefreshDevices);
             AddLabel("Voz %", 322, 155, 55, 24, Secondary);
-            voice = AddVolume(375, Settings.VoiceVolume, "Volumen de voz");
-            AddLabel("Sonidos %", 484, 155, 80, 24, Secondary);
-            sounds = AddVolume(564, Settings.SoundsVolume, "Volumen general de sonidos");
-            mute.SetBounds(678, 153, 212, 28);
+            voice = AddVolume(375, Settings.VoiceVolume, "Volumen de voz", 250);
+            AddLabel("Sonidos (yo) %", 484, 155, 125, 24, Secondary);
+            monitorSounds = AddVolume(610, Settings.MonitorSoundsVolume, "Volumen de sonidos en mis auriculares", AudioMix.MaxSoundVolume);
+            AddLabel("Sonidos (otros) %", 722, 155, 150, 24, Secondary);
+            broadcastSounds = AddVolume(875, Settings.SoundsVolume, "Volumen de sonidos en el micrófono virtual", AudioMix.MaxSoundVolume);
+            tips.SetToolTip(monitorSounds, "Solo cambia el volumen de los sonidos que escuchas tú.");
+            tips.SetToolTip(broadcastSounds, "Solo cambia el volumen de los sonidos enviados a los demás por el micrófono virtual.");
+            mute.SetBounds(678, 193, 265, 26);
             mute.Text = "Silenciar micrófono";
             mute.Checked = Settings.Muted;
             mute.CheckedChanged += (sender, args) => UpdateLevels();
@@ -181,7 +186,8 @@ namespace MadiSoundboard
                 SaveSettings();
             };
             voice.ValueChanged += (sender, args) => UpdateLevels();
-            sounds.ValueChanged += (sender, args) => UpdateLevels();
+            monitorSounds.ValueChanged += (sender, args) => UpdateLevels();
+            broadcastSounds.ValueChanged += (sender, args) => UpdateLevels();
 
             var children = Controls.Cast<Control>().Skip(mixerStart).ToArray();
             mixer.SetBounds(0, 70, 1000, 214);
@@ -413,12 +419,12 @@ namespace MadiSoundboard
             Controls.Add(combo);
         }
 
-        private LevelField AddVolume(int x, int value, string name)
+        private LevelField AddVolume(int x, int value, string name, int maximum)
         {
             var control = new LevelField
             {
-                Maximum = name == "Volumen de voz" ? 250 : 100,
-                Value = Math.Max(0, Math.Min(name == "Volumen de voz" ? 250 : 100, value)),
+                Maximum = maximum,
+                Value = value,
                 AccessibleName = name, BackColor = Panel, ForeColor = TextColor
             };
             control.SetBounds(x, 150, 98, 34);
@@ -838,7 +844,7 @@ namespace MadiSoundboard
             try
             {
                 candidate = new AudioEngine();
-                candidate.SetLevels((int)sounds.Value, (int)voice.Value, mute.Checked);
+                candidate.SetLevels(monitorSounds.Value, broadcastSounds.Value, voice.Value, mute.Checked);
                 candidate.SetNoiseGate(Settings.GateEnabled, Settings.GateThresholdDb);
                 candidate.Failed += error =>
                 {
@@ -891,11 +897,12 @@ namespace MadiSoundboard
 
         private void UpdateLevels()
         {
-            Settings.SoundsVolume = (int)sounds.Value;
+            Settings.MonitorSoundsVolume = monitorSounds.Value;
+            Settings.SoundsVolume = broadcastSounds.Value;
             Settings.VoiceVolume = (int)voice.Value;
             Settings.Muted = mute.Checked;
             if (audio != null)
-                audio.SetLevels(Settings.SoundsVolume, Settings.VoiceVolume, Settings.Muted);
+                audio.SetLevels(Settings.MonitorSoundsVolume, Settings.SoundsVolume, Settings.VoiceVolume, Settings.Muted);
             SaveSettings();
         }
 
@@ -1322,7 +1329,7 @@ namespace MadiSoundboard
             {
                 NAudio.Wave.ISampleProvider source = PlayingClip.BuildSource(reader, temp);
                 var vol = new NAudio.Wave.SampleProviders.VolumeSampleProvider(source);
-                vol.Volume = Math.Max(0, Math.Min(100, temp.Volume)) / 100f;
+                vol.Volume = AudioMix.SoundGain(temp.Volume);
                 var list = new System.Collections.Generic.List<float>(65536);
                 var buf = new float[8192];
                 int read;
@@ -1351,6 +1358,8 @@ namespace MadiSoundboard
                     }
                     arr = outArr;
                 }
+                if (temp.Volume > 100)
+                    for (int i = 0; i < arr.Length; i++) arr[i] = AudioMix.LimitSample(arr[i]);
                 return arr;
             }
         }

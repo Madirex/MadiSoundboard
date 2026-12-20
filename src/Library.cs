@@ -72,6 +72,7 @@ namespace MadiSoundboard
         [DataMember] public string Microphone;
         [DataMember] public int VoiceVolume = 100;
         [DataMember] public int SoundsVolume = 75;
+        [DataMember] public int MonitorSoundsVolume = 75;
         [DataMember] public bool Muted;
         [DataMember] public bool ListenToMic;
         [DataMember] public int NoiseStrength = 2;
@@ -83,9 +84,16 @@ namespace MadiSoundboard
         {
             VoiceVolume = 100;
             SoundsVolume = 75;
+            MonitorSoundsVolume = -1; // Older profiles used the same sound volume for both outputs.
             NoiseStrength = 2;
             GateThresholdDb = -57;
             Groups = new List<SoundGroup>();
+        }
+
+        [OnDeserialized]
+        private void MigrateSoundVolume(StreamingContext context)
+        {
+            if (MonitorSoundsVolume == -1) MonitorSoundsVolume = SoundsVolume;
         }
     }
 
