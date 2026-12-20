@@ -36,7 +36,7 @@ Los atajos funcionan con Madi en la bandeja y permiten que los juegos reciban la
 
 Para grabar audio del PC, pulsa **Grabar** en la barra superior. La grabadora aparece a la derecha y muestra el tiempo y la forma de onda en directo. Pulsa **● Grabar** para una toma sin límite o **● Grabar últimos 30 segundos** para empezar una captura que descarta en tiempo real todo el audio anterior a esos 30 segundos. El contador de este modo llega hasta 00:30. No se guarda en disco mientras está activa. Pulsa **■ Detener** cuando quieras; entonces podrás reproducir o pausar, volver al inicio, recortar, elegir un nombre y una miniatura y pulsar **Guardar sonido**.
 
-Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Las portadas JPG de versiones anteriores siguen siendo compatibles; para recuperar una transparencia perdida, vuelve a elegir el PNG original.
+Las miniaturas nuevas se guardan como PNG y conservan la transparencia. Puedes elegir imágenes PNG, JPG, BMP, GIF y WebP. Si eliges una imagen animada, se usa su primer fotograma. Las portadas JPG de versiones anteriores siguen siendo compatibles; para recuperar una transparencia perdida, vuelve a elegir el archivo original.
 
 ## Stream Deck
 
@@ -56,7 +56,7 @@ El plugin utiliza una conexión local de Windows y respeta los modos de reproduc
 
 ## Reproducción
 
-Al lanzar un clip se abre su panel derecho. También puedes abrirlo con **•••**. Allí puedes editar la miniatura, el nombre, el volumen y el atajo. Los cambios se guardan por sonido.
+El panel derecho permanece visible aunque no haya ningún audio en edición. Al lanzar un clip, o al abrirlo con **•••**, puedes editar allí su miniatura, nombre, volumen y atajo. Los cambios se guardan por sonido.
 
 | Modo | Qué hace al volver a pulsar |
 | --- | --- |
@@ -84,4 +84,4 @@ Para hacer una copia de seguridad, cierra la aplicación y copia la carpeta **De
 
 Ejecuta `powershell -ExecutionPolicy Bypass -File .\build.ps1` en Windows x64 con .NET Framework 4.8. La primera compilación descarga las dependencias verificadas por SHA-256. Los paquetes quedan en `dist`. Usa `-PortableOnly` para generar solo el ZIP.
 
-Madi Soundboard usa [NAudio](https://www.nuget.org/packages/NAudio/1.10.0) y [RNNoise](https://gitlab.xiph.org/xiph/rnnoise). El instalador incluye [VB-CABLE de VB-Audio](https://vb-audio.com/Cable/) como micrófono virtual. VB-CABLE es donationware y acepta contribuciones. Windows gestiona ese dispositivo compartido de forma independiente, por lo que también puede seguir disponible para otros programas tras desinstalar Madi Soundboard.
+Madi Soundboard usa [NAudio](https://www.nuget.org/packages/NAudio/1.10.0), [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) y [libwebp](https://github.com/webmproject/libwebp). El instalador incluye [VB-CABLE de VB-Audio](https://vb-audio.com/Cable/) como micrófono virtual. VB-CABLE es donationware y acepta contribuciones. Windows gestiona ese dispositivo compartido de forma independiente, por lo que también puede seguir disponible para otros programas tras desinstalar Madi Soundboard.

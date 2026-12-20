@@ -99,6 +99,7 @@ namespace MadiSoundboard
 
     internal sealed class Library
     {
+        public const string ImageFilter = "Imágenes|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp";
         private readonly string settingsFile;
         private readonly DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(Settings));
         public readonly string ProfileFolder;
@@ -301,6 +302,11 @@ namespace MadiSoundboard
 
         private static byte[] PngBytes(byte[] source)
         {
+            if (WebPImage.IsWebP(source))
+            {
+                using (var original = WebPImage.Decode(source))
+                    return PngBytes(original);
+            }
             using (var stream = new MemoryStream(source))
             using (var original = Image.FromStream(stream))
                 return original.RawFormat.Guid == ImageFormat.Png.Guid ? source : PngBytes(original);

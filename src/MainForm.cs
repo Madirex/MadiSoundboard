@@ -37,6 +37,8 @@ namespace MadiSoundboard
         private Control draggedTile;
         private int dragMarkIndex = -1;
         private readonly System.Windows.Forms.Panel viewport = new System.Windows.Forms.Panel();
+        private readonly System.Windows.Forms.Panel sidePanel = new System.Windows.Forms.Panel();
+        private readonly Label emptyEditor = new Label();
         private readonly DarkScrollBar scroll = new DarkScrollBar();
         private readonly FlowLayoutPanel groupsBar = new FlowLayoutPanel();
         private int scrollOffset;
@@ -239,7 +241,7 @@ namespace MadiSoundboard
             groupsBar.AutoScroll = false;
             groupsBar.WrapContents = false;
             Controls.Add(groupsBar);
-            viewport.SetBounds(23, 195, 964, 429);
+            viewport.SetBounds(23, 195, 629, 429);
             viewport.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             viewport.BackColor = Canvas;
             viewport.TabStop = true;
@@ -253,6 +255,15 @@ namespace MadiSoundboard
             viewport.Controls.Add(scroll);
             scroll.BringToFront();
             Controls.Add(viewport);
+            sidePanel.SetBounds(660, viewport.Top, 326, viewport.Height + 4);
+            sidePanel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+            sidePanel.BackColor = Color.FromArgb(26, 26, 39);
+            emptyEditor.Text = "No hay ningún audio en edición";
+            emptyEditor.ForeColor = Secondary;
+            emptyEditor.TextAlign = ContentAlignment.MiddleCenter;
+            emptyEditor.Dock = DockStyle.Fill;
+            sidePanel.Controls.Add(emptyEditor);
+            Controls.Add(sidePanel);
             MouseWheel += ScrollWheel;
             viewport.MouseWheel += ScrollWheel;
             grid.MouseWheel += ScrollWheel;
@@ -270,7 +281,6 @@ namespace MadiSoundboard
                 }
             };
             viewport.Resize += (sender, args) => LayoutGrid();
-            Resize += (sender, args) => PositionEditor();
             playbackTimer.Tick += (sender, args) => UpdatePlayback();
             mixer.VisibleChanged += (sender, args) =>
             {
@@ -278,7 +288,8 @@ namespace MadiSoundboard
                 groupsBar.Top = toolbar.Bottom + 3;
                 viewport.Top = groupsBar.Bottom + 4;
                 viewport.Height = ClientSize.Height - viewport.Top - 54;
-                PositionEditor();
+                sidePanel.Top = viewport.Top;
+                sidePanel.Height = viewport.Height + 4;
             };
             AllowDrop = true;
             DragEnter += (sender, args) =>
@@ -672,7 +683,7 @@ namespace MadiSoundboard
         private void ScrollWheel(object sender, MouseEventArgs args)
         {
             if (scroll.Maximum == 0) return;
-            if (editor != null && editor.Visible && editor.RectangleToScreen(editor.ClientRectangle).Contains(Cursor.Position)) return;
+            if (sidePanel.Visible && sidePanel.RectangleToScreen(sidePanel.ClientRectangle).Contains(Cursor.Position)) return;
             SetScroll(scrollOffset - Math.Sign(args.Delta) * 112);
         }
 
@@ -715,7 +726,7 @@ namespace MadiSoundboard
                 var icon = new Pill { Text = "Elegir icono", BackColor = Accent, ForeColor = TextColor, Bounds = new Rectangle(20, 91, 150, 34) };
                 icon.Click += (sender, args) =>
                 {
-                    using (var picker = new OpenFileDialog { Filter = "Imagen|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+                    using (var picker = new OpenFileDialog { Filter = Library.ImageFilter })
                         if (picker.ShowDialog(dialog) == DialogResult.OK) { iconPath = picker.FileName; icon.Text = "Icono elegido ✓"; }
                 };
                 dialog.Controls.Add(icon);
@@ -1093,17 +1104,17 @@ namespace MadiSoundboard
                     Edit(clip, false);
                     SetNotice("Grabación guardada.");
                 };
-                SuspendLayout();
+                sidePanel.SuspendLayout();
                 try
                 {
                     recorder = panel;
-                    PositionEditor();
-                    Controls.Add(panel);
-                    panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+                    panel.Dock = DockStyle.Fill;
+                    sidePanel.Controls.Add(panel);
+                    emptyEditor.Visible = false;
                     panel.Visible = true;
                     panel.BringToFront();
                 }
-                finally { ResumeLayout(true); }
+                finally { sidePanel.ResumeLayout(true); }
             }
             catch (Exception error) { SetNotice("No se pudo abrir la grabadora: " + error.Message, true); }
         }
@@ -1140,7 +1151,8 @@ namespace MadiSoundboard
         private SoundGroup ImportDirectory(string folder, string parentId, ref Clip last, ref int imported, List<string> errors)
         {
             var group = library.CreateGroup(Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)), parentId);
-            string icon = new[] { "folder.png", "cover.png", "icon.png", "group.png", "folder.jpg", "cover.jpg", "icon.jpg", "group.jpg" }
+            string icon = new[] { "folder.png", "cover.png", "icon.png", "group.png", "folder.jpg", "cover.jpg", "icon.jpg", "group.jpg",
+                "folder.webp", "cover.webp", "icon.webp", "group.webp" }
                 .Select(name => Path.Combine(folder, name)).FirstOrDefault(File.Exists);
             if (icon != null)
                 try { library.SetGroupIcon(group, Library.ImageBytes(icon)); }
@@ -1219,27 +1231,13 @@ namespace MadiSoundboard
             if (triggered.Count == 0) playbackTimer.Stop();
         }
 
-        private void PositionEditor()
-        {
-            Control side = recorder != null ? (Control)recorder : editor;
-            if (side == null)
-            {
-                viewport.Width = ClientSize.Width - viewport.Left - 13;
-                LayoutGrid();
-                return;
-            }
-            side.SetBounds(ClientSize.Width - 340, viewport.Top, 326, viewport.Height + 4);
-            viewport.Width = side.Left - viewport.Left - 8;
-            LayoutGrid();
-        }
-
         private void CloseEditor()
         {
             StopPreview();
             var previous = editor;
             editor = null;
             if (previous != null) previous.Dispose();
-            PositionEditor();
+            emptyEditor.Visible = recorder == null;
         }
 
         private void CloseRecorder()
@@ -1247,7 +1245,7 @@ namespace MadiSoundboard
             var previous = recorder;
             recorder = null;
             if (previous != null) previous.Dispose();
-            PositionEditor();
+            emptyEditor.Visible = editor == null;
         }
 
         private void Edit(Clip clip, bool focusShortcut)
@@ -1288,18 +1286,18 @@ namespace MadiSoundboard
                     if (previewOut != null && previewOut.PlaybackState == NAudio.Wave.PlaybackState.Playing)
                         PreviewClip(clip, panel, ms);
                 };
-                SuspendLayout();
+                sidePanel.SuspendLayout();
                 try
                 {
                     editor = panel;
-                    PositionEditor();
-                    Controls.Add(panel);
-                    panel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
+                    panel.Dock = DockStyle.Fill;
+                    sidePanel.Controls.Add(panel);
+                    emptyEditor.Visible = false;
                     panel.Visible = true;
                     panel.BringToFront();
                     if (previous != null) previous.Dispose();
                 }
-                finally { ResumeLayout(true); }
+                finally { sidePanel.ResumeLayout(true); }
             }
             if (focusShortcut) editor.FocusShortcut();
             UpdatePlayback();
@@ -1560,6 +1558,7 @@ namespace MadiSoundboard
                 foreach (var clip in removedClips)
                     if (audio != null) audio.Stop(clip);
                 string archive = library.ArchiveGroup(group);
+                if (editor != null && removedClips.Contains(editor.Item)) CloseEditor();
                 foreach (var clip in removedClips) Unregister(clip);
                 selectedGroupId = group.ParentId;
                 RefreshGroups();

@@ -299,7 +299,7 @@ namespace MadiSoundboard
 
         private void ChooseCover()
         {
-            using (var dialog = new OpenFileDialog { Filter = "Portada|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+            using (var dialog = new OpenFileDialog { Filter = Library.ImageFilter })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try

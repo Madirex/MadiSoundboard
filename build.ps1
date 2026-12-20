@@ -39,6 +39,18 @@ if ($LASTEXITCODE -ne 0) {
 Copy-Item -LiteralPath (Join-Path $cache 'ucrt64\bin\librnnoise-0.dll') -Destination $output
 Copy-Item -LiteralPath (Join-Path $cache 'ucrt64\share\licenses\rnnoise\LICENSE') -Destination (Join-Path $output 'LICENSE-RNNoise.txt')
 
+$webp = Get-PinnedPackage 'libwebp-ucrt64.tar.zst' 'https://mirror.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwebp-1.6.0-1-any.pkg.tar.zst' '34FF8396C403D484C8777AD49AD0FC06DFB94FADF6F14BCF84D50C45BC6FD17E'
+$webpFiles = @('libwebp-7.dll', 'libwebpdemux-2.dll', 'libsharpyuv-0.dll')
+$webpEntries = @($webpFiles | ForEach-Object { "ucrt64/bin/$_" }) + 'ucrt64/share/licenses/libwebp/COPYING'
+& tar.exe -xf $webp -C $cache $webpEntries
+if ($LASTEXITCODE -ne 0) {
+    throw 'No se pudo extraer libwebp.'
+}
+foreach ($file in $webpFiles) {
+    Copy-Item -LiteralPath (Join-Path $cache "ucrt64\bin\$file") -Destination $output
+}
+Copy-Item -LiteralPath (Join-Path $cache 'ucrt64\share\licenses\libwebp\COPYING') -Destination (Join-Path $output 'LICENSE-WebP.txt')
+
 $icon = Join-Path $PSScriptRoot 'assets\MadiSoundboard.ico'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' | ForEach-Object FullName)
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$icon" "/out:$exe" "/reference:$dll" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Web.Extensions.dll $sources
