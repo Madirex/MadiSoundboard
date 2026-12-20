@@ -97,6 +97,16 @@ namespace MadiSoundboard
                 monitor.Voice = processed;
             capture.DataAvailable += (sender, args) => input.AddSamples(args.Buffer, args.BytesRecorded);
             capture.RecordingStopped += (sender, args) => Report(args.Exception);
+            try
+            {
+                // WasapiCapture uses the default audio session for this process and endpoint.
+                microphoneDevice.AudioSessionManager.AudioSessionControl.DisplayName = "Madi Soundboard";
+            }
+            catch (Exception error)
+            {
+                // A missing session name must not prevent microphone capture.
+                System.Diagnostics.Debug.WriteLine(error);
+            }
             capture.StartRecording();
         }
 
