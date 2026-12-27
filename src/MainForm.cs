@@ -44,6 +44,7 @@ namespace MadiSoundboard
         private int scrollOffset;
         private string selectedGroupId;
         private readonly System.Windows.Forms.Panel mixer = new System.Windows.Forms.Panel();
+        private readonly System.Windows.Forms.Panel toolbar = new System.Windows.Forms.Panel();
         private readonly TextBox search = new TextBox();
         private readonly ToolTip tips = new ToolTip();
         private readonly Label route = new Label();
@@ -203,7 +204,6 @@ namespace MadiSoundboard
             }
             mixer.Visible = false;
             AddButton("Audio", 858, 24, 116, () => mixer.Visible = !mixer.Visible).Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            var toolbar = new System.Windows.Forms.Panel();
             toolbar.SetBounds(0, 78, 1000, 65);
             toolbar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(toolbar);
@@ -242,7 +242,6 @@ namespace MadiSoundboard
             groupsBar.WrapContents = false;
             Controls.Add(groupsBar);
             viewport.SetBounds(23, 195, 629, 429);
-            viewport.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             viewport.BackColor = Canvas;
             viewport.TabStop = true;
             viewport.Controls.Add(grid);
@@ -256,7 +255,6 @@ namespace MadiSoundboard
             scroll.BringToFront();
             Controls.Add(viewport);
             sidePanel.SetBounds(660, viewport.Top, 326, viewport.Height + 4);
-            sidePanel.Anchor = AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom;
             sidePanel.BackColor = Color.FromArgb(26, 26, 39);
             emptyEditor.Text = "No hay ningún audio en edición";
             emptyEditor.ForeColor = Secondary;
@@ -282,15 +280,8 @@ namespace MadiSoundboard
             };
             viewport.Resize += (sender, args) => LayoutGrid();
             playbackTimer.Tick += (sender, args) => UpdatePlayback();
-            mixer.VisibleChanged += (sender, args) =>
-            {
-                toolbar.Top = mixer.Visible ? 290 : 78;
-                groupsBar.Top = toolbar.Bottom + 3;
-                viewport.Top = groupsBar.Bottom + 4;
-                viewport.Height = ClientSize.Height - viewport.Top - 54;
-                sidePanel.Top = viewport.Top;
-                sidePanel.Height = viewport.Height + 4;
-            };
+            mixer.VisibleChanged += (sender, args) => LayoutPanels();
+            ClientSizeChanged += (sender, args) => LayoutPanels();
             AllowDrop = true;
             DragEnter += (sender, args) =>
             {
@@ -316,10 +307,25 @@ namespace MadiSoundboard
             loading.BringToFront();
         }
 
+        private void LayoutPanels()
+        {
+            // Windows can report an empty client area during minimized startup.
+            if (WindowState == FormWindowState.Minimized || ClientSize.IsEmpty) return;
+
+            toolbar.Top = mixer.Visible ? 290 : 78;
+            groupsBar.Top = toolbar.Bottom + 3;
+            int top = groupsBar.Bottom + 4;
+            int height = Math.Max(0, ClientSize.Height - top - 54);
+            int editorLeft = ClientSize.Width - 14 - sidePanel.Width;
+            sidePanel.SetBounds(editorLeft, top, sidePanel.Width, height + 4);
+            viewport.SetBounds(viewport.Left, top, Math.Max(0, editorLeft - 8 - viewport.Left), height);
+        }
+
         private void RestoreFromTray()
         {
             Show();
             WindowState = FormWindowState.Normal;
+            LayoutPanels();
             Activate();
         }
 
